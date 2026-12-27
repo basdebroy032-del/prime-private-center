@@ -1,0 +1,6 @@
+{
+  "name": "প্রাইম প্রাইভেট সেন্টার",
+  "description": "ইন্টার ১ম ও ২য় বর্ষের সকল বিষয়ের (১ম পত্র ও ২য় পত্র) ক্লাসের পড়া, বাড়ির কাজ, নোটিশ এবং পরীক্ষার সময়সূচী।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

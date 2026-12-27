@@ -1,0 +1,64 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-bengali: "Hind Siliguri", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    --font-sans: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  }
+
+  html {
+    font-family: var(--font-bengali);
+    color-scheme: dark;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #070a10;
+    color: #f1f5f9;
+    font-feature-settings: "tnum" 1;
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-latin {
+  font-family: var(--font-sans);
+}
+
+/* Custom subtle dark scrollbar for horizontal subject rails */
+.subject-rail {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+}
+
+.subject-rail::-webkit-scrollbar {
+  height: 5px;
+}
+
+.subject-rail::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.subject-rail::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

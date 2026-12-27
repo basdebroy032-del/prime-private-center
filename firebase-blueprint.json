@@ -1,0 +1,290 @@
+{
+  "entities": {
+    "Settings": {
+      "title": "Settings",
+      "description": "Public center configuration and active notice board message.",
+      "type": "object",
+      "properties": {
+        "noticeText": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Current notice board announcement shown to all students."
+        },
+        "noticeDate": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "ISO date of the notice (YYYY-MM-DD)."
+        },
+        "centerTagline": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Subtitle shown below the coaching center name."
+        },
+        "actionNonce": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Single-use nonce matching the atomic auth proof document."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": ["noticeText", "noticeDate", "centerTagline", "actionNonce", "updatedAt"]
+    },
+    "AuthConfig": {
+      "title": "AuthConfig",
+      "description": "Private teacher PIN hash document (read-blocked from all clients).",
+      "type": "object",
+      "properties": {
+        "pinHash": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "SHA-256 hex digest of the salted teacher PIN."
+        },
+        "actionNonce": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Single-use nonce matching the atomic auth proof document."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the PIN was last updated."
+        }
+      },
+      "required": ["pinHash", "actionNonce", "updatedAt"]
+    },
+    "AuthProof": {
+      "title": "AuthProof",
+      "description": "Ephemeral atomic proof document verifying the teacher PIN during mutations (read-blocked from all clients).",
+      "type": "object",
+      "properties": {
+        "pinHash": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "SHA-256 hex digest of the salted teacher PIN being verified."
+        },
+        "nonce": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Random single-use action identifier."
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document ID or action name authorized by this proof."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp matching the accompanying mutation."
+        }
+      },
+      "required": ["pinHash", "nonce", "targetId", "updatedAt"]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "Daily classwork and homework entry for an HSC 1st or 2nd year subject paper.",
+      "type": "object",
+      "properties": {
+        "subjectId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identifier matching the HSC subject catalog."
+        },
+        "subjectName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Bengali display name of the subject and paper."
+        },
+        "year": {
+          "type": "string",
+          "enum": ["1st", "2nd"],
+          "description": "HSC academic year (1st or 2nd)."
+        },
+        "group": {
+          "type": "string",
+          "enum": ["compulsory", "science", "humanities", "business"],
+          "description": "HSC academic group."
+        },
+        "paper": {
+          "type": "string",
+          "enum": ["1st", "2nd", "single"],
+          "description": "Paper number (1st, 2nd, or single for ICT)."
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Lesson date (YYYY-MM-DD)."
+        },
+        "classwork": {
+          "type": "string",
+          "maxLength": 3000,
+          "description": "Topics taught in class."
+        },
+        "homework": {
+          "type": "string",
+          "maxLength": 3000,
+          "description": "Assigned homework for students."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether visible to students."
+        },
+        "actionNonce": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Single-use nonce matching the atomic auth proof document."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "subjectId",
+        "subjectName",
+        "year",
+        "group",
+        "paper",
+        "date",
+        "classwork",
+        "homework",
+        "isPublished",
+        "actionNonce",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Scheduled exam entry with date, time, total marks, and syllabus.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Exam title."
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identifier matching the HSC subject catalog."
+        },
+        "subjectName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Bengali display name of the subject and paper."
+        },
+        "year": {
+          "type": "string",
+          "enum": ["1st", "2nd"],
+          "description": "HSC academic year."
+        },
+        "group": {
+          "type": "string",
+          "enum": ["compulsory", "science", "humanities", "business"],
+          "description": "HSC academic group."
+        },
+        "examDate": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Exam date (YYYY-MM-DD)."
+        },
+        "examTime": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Exam time label."
+        },
+        "totalMarks": {
+          "type": "number",
+          "description": "Total marks for the exam."
+        },
+        "syllabus": {
+          "type": "string",
+          "maxLength": 3000,
+          "description": "Chapters and topics covered in the exam."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether visible to students."
+        },
+        "actionNonce": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Single-use nonce matching the atomic auth proof document."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "title",
+        "subjectId",
+        "subjectName",
+        "year",
+        "group",
+        "examDate",
+        "examTime",
+        "totalMarks",
+        "syllabus",
+        "isPublished",
+        "actionNonce",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/config/settings": {
+      "schema": { "$ref": "#/entities/Settings" },
+      "description": "Single public settings document storing the active notice board."
+    },
+    "/config/auth": {
+      "schema": { "$ref": "#/entities/AuthConfig" },
+      "description": "Single private document storing only the salted SHA-256 hash of the teacher PIN."
+    },
+    "/auth_proofs/{proofId}": {
+      "schema": { "$ref": "#/entities/AuthProof" },
+      "description": "Private ephemeral PIN verification document used atomically in write batches."
+    },
+    "/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/Lesson" },
+      "description": "Published daily classwork and homework entries for HSC 1st and 2nd year subjects."
+    },
+    "/exams/{examId}": {
+      "schema": { "$ref": "#/entities/Exam" },
+      "description": "Published exam schedule and syllabus entries."
+    }
+  }
+}

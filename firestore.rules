@@ -1,0 +1,233 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitive Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidNonce(val) {
+      return val is string && val.size() >= 8 && val.size() <= 64 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPinHash(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // Default salted SHA-256 hash for PIN "1234" (salt: "prime-private-center:")
+    function defaultPinHash() {
+      return '7b300c2fe57151a6649813cb4d31a2ec44ed3f04915baf949faebb196ec27c63';
+    }
+
+    function storedPinHash() {
+      return exists(/databases/$(database)/documents/config/auth)
+        ? get(/databases/$(database)/documents/config/auth).data.pinHash
+        : defaultPinHash();
+    }
+
+    function hasValidPinProof(targetId, actionNonce) {
+      let proof = getAfter(/databases/$(database)/documents/auth_proofs/last_action).data;
+      return proof.targetId == targetId
+        && proof.nonce == actionNonce
+        && proof.updatedAt == request.time
+        && isValidPinHash(proof.pinHash)
+        && proof.pinHash == storedPinHash();
+    }
+
+    function hasValidPinProofForDelete(targetId) {
+      let proof = getAfter(/databases/$(database)/documents/auth_proofs/last_action).data;
+      return proof.targetId == targetId
+        && proof.updatedAt == request.time
+        && isValidPinHash(proof.pinHash)
+        && proof.pinHash == storedPinHash();
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (No existing() or diff() inside helpers)
+    // -------------------------------------------------------------------------
+    function isValidAuthProof(data) {
+      return data.keys().hasAll(['pinHash', 'nonce', 'targetId', 'updatedAt'])
+        && data.keys().hasOnly(['pinHash', 'nonce', 'targetId', 'updatedAt'])
+        && isValidPinHash(data.pinHash)
+        && isValidNonce(data.nonce)
+        && isValidId(data.targetId)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAuthConfig(data) {
+      return data.keys().hasAll(['pinHash', 'actionNonce', 'updatedAt'])
+        && data.keys().hasOnly(['pinHash', 'actionNonce', 'updatedAt'])
+        && isValidPinHash(data.pinHash)
+        && isValidNonce(data.actionNonce)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['noticeText', 'noticeDate', 'centerTagline', 'actionNonce', 'updatedAt'])
+        && data.keys().hasOnly(['noticeText', 'noticeDate', 'centerTagline', 'actionNonce', 'updatedAt'])
+        && data.noticeText is string && data.noticeText.size() >= 1 && data.noticeText.size() <= 2000
+        && isValidIsoDate(data.noticeDate)
+        && data.centerTagline is string && data.centerTagline.size() >= 1 && data.centerTagline.size() <= 200
+        && isValidNonce(data.actionNonce)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidYear(val) {
+      return val is string && val in ['1st', '2nd'];
+    }
+
+    function isValidGroup(val) {
+      return val is string && val in ['compulsory', 'science', 'humanities', 'business'];
+    }
+
+    function isValidPaper(val) {
+      return val is string && val in ['1st', '2nd', 'single'];
+    }
+
+    function isValidLesson(data) {
+      return data.keys().hasAll([
+          'subjectId', 'subjectName', 'year', 'group', 'paper',
+          'date', 'classwork', 'homework', 'isPublished', 'actionNonce',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'subjectId', 'subjectName', 'year', 'group', 'paper',
+          'date', 'classwork', 'homework', 'isPublished', 'actionNonce',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.subjectId) && data.subjectId.size() <= 64
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 160
+        && isValidYear(data.year)
+        && isValidGroup(data.group)
+        && isValidPaper(data.paper)
+        && isValidIsoDate(data.date)
+        && data.classwork is string && data.classwork.size() >= 1 && data.classwork.size() <= 3000
+        && data.homework is string && data.homework.size() <= 3000
+        && data.isPublished is bool
+        && isValidNonce(data.actionNonce)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidExam(data) {
+      return data.keys().hasAll([
+          'title', 'subjectId', 'subjectName', 'year', 'group',
+          'examDate', 'examTime', 'totalMarks', 'syllabus',
+          'isPublished', 'actionNonce', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'subjectId', 'subjectName', 'year', 'group',
+          'examDate', 'examTime', 'totalMarks', 'syllabus',
+          'isPublished', 'actionNonce', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isValidId(data.subjectId) && data.subjectId.size() <= 64
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 160
+        && isValidYear(data.year)
+        && isValidGroup(data.group)
+        && isValidIsoDate(data.examDate)
+        && data.examTime is string && data.examTime.size() >= 1 && data.examTime.size() <= 60
+        && (data.totalMarks is int || data.totalMarks is float) && data.totalMarks >= 1 && data.totalMarks <= 1000
+        && data.syllabus is string && data.syllabus.size() >= 1 && data.syllabus.size() <= 3000
+        && data.isPublished is bool
+        && isValidNonce(data.actionNonce)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    // Ephemeral PIN verification proof (never readable by clients)
+    match /auth_proofs/{proofId} {
+      allow read: if false;
+      allow create, update: if proofId == 'last_action'
+        && isValidAuthProof(incoming())
+        && incoming().pinHash == storedPinHash();
+      allow delete: if false;
+    }
+
+    // Public settings & notice board
+    match /config/settings {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isValidSettings(incoming())
+        && hasValidPinProof('settings', incoming().actionNonce);
+      allow update: if isValidSettings(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['noticeText', 'noticeDate', 'centerTagline', 'actionNonce', 'updatedAt'])
+        && hasValidPinProof('settings', incoming().actionNonce);
+      allow delete: if false;
+    }
+
+    // Private teacher PIN hash (never readable by clients)
+    match /config/auth {
+      allow read: if false;
+      allow create: if !exists(/databases/$(database)/documents/config/auth)
+        && isValidAuthConfig(incoming())
+        && hasValidPinProof('auth', incoming().actionNonce);
+      allow update: if isValidAuthConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['pinHash', 'actionNonce', 'updatedAt'])
+        && hasValidPinProof('auth', incoming().actionNonce);
+      allow delete: if false;
+    }
+
+    // Daily classwork & homework entries
+    match /lessons/{lessonId} {
+      allow get: if isValidId(lessonId);
+      allow list: if resource.data.isPublished == true;
+      allow create: if isValidId(lessonId)
+        && isValidLesson(incoming())
+        && incoming().createdAt == request.time
+        && hasValidPinProof(lessonId, incoming().actionNonce);
+      allow update: if isValidId(lessonId)
+        && isValidLesson(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'subjectId', 'subjectName', 'year', 'group', 'paper',
+          'date', 'classwork', 'homework', 'isPublished', 'actionNonce', 'updatedAt'
+        ])
+        && hasValidPinProof(lessonId, incoming().actionNonce);
+      allow delete: if isValidId(lessonId)
+        && hasValidPinProofForDelete(lessonId);
+    }
+
+    // Exam schedule & syllabus entries
+    match /exams/{examId} {
+      allow get: if isValidId(examId);
+      allow list: if resource.data.isPublished == true;
+      allow create: if isValidId(examId)
+        && isValidExam(incoming())
+        && incoming().createdAt == request.time
+        && hasValidPinProof(examId, incoming().actionNonce);
+      allow update: if isValidId(examId)
+        && isValidExam(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subjectId', 'subjectName', 'year', 'group',
+          'examDate', 'examTime', 'totalMarks', 'syllabus', 'isPublished', 'actionNonce', 'updatedAt'
+        ])
+        && hasValidPinProof(examId, incoming().actionNonce);
+      allow delete: if isValidId(examId)
+        && hasValidPinProofForDelete(examId);
+    }
+  }
+}
