@@ -21,6 +21,14 @@ const SYSTEM_INSTRUCTION =
 const MAX_MESSAGES = 12;
 const MAX_TEXT_LENGTH = 3000;
 const MAX_IMAGE_DATA_URL_LENGTH = 1_500_000;
+const REQUEST_TIMEOUT_MS = 22_000;
+
+const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+
+const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const OPENROUTER_MODELS = ['openrouter/free', 'google/gemma-4-31b-it:free'];
+
 const ALLOWED_IMAGE_PREFIXES: Array<{ prefix: string; mime: string }> = [
   { prefix: 'data:image/jpeg;base64,', mime: 'image/jpeg' },
   { prefix: 'data:image/png;base64,', mime: 'image/png' },
@@ -43,6 +51,152 @@ function parseImageDataUrl(dataUrl: string): { mime_type: string; data: string }
   return null;
 }
 
+function cleanReplyText(raw: string): string {
+  return raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .trim();
+}
+
+function extractOpenAiContent(data: unknown): string {
+  const choices = (data as { choices?: Array<{ message?: { content?: unknown } }> } | null)?.choices;
+  const content = choices?.[0]?.message?.content;
+  if (typeof content === 'string') {
+    return cleanReplyText(content);
+  }
+  if (Array.isArray(content)) {
+    const joined = content
+      .map((part) => (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
+      .join('');
+    return cleanReplyText(joined);
+  }
+  return '';
+}
+
+type ProviderAttempt =
+  | { ok: true; reply: string }
+  | { ok: false; status?: number; message: string };
+
+type OpenAiContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
+interface OpenAiMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string | OpenAiContentPart[];
+}
+
+function buildOpenAiMessages(messages: IncomingChatMessage[], includeImages: boolean): OpenAiMessage[] {
+  const result: OpenAiMessage[] = [{ role: 'system', content: SYSTEM_INSTRUCTION }];
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    if (msg.role === 'user') {
+      const keepImage = includeImages && Boolean(msg.imageDataUrl) && i >= messages.length - 4;
+      const promptText =
+        msg.text ||
+        (keepImage ? 'এই ছবিটি মনোযোগ দিয়ে দেখে সহজ ও স্পষ্ট বাংলায় ব্যাখ্যা এবং উত্তর দাও।' : '');
+      if (keepImage && msg.imageDataUrl) {
+        const parts: OpenAiContentPart[] = [];
+        if (promptText) parts.push({ type: 'text', text: promptText });
+        parts.push({ type: 'image_url', image_url: { url: msg.imageDataUrl } });
+        result.push({ role: 'user', content: parts });
+      } else if (promptText) {
+        result.push({ role: 'user', content: promptText });
+      }
+    } else if (msg.text) {
+      result.push({ role: 'assistant', content: msg.text });
+    }
+  }
+  return result;
+}
+
+async function callGroq(apiKey: string, messages: IncomingChatMessage[]): Promise<ProviderAttempt> {
+  const payloadMessages = buildOpenAiMessages(messages, false);
+  let lastAttempt: ProviderAttempt = { ok: false, message: 'Groq failed' };
+
+  for (const model of GROQ_MODELS) {
+    try {
+      const res = await fetch(GROQ_API_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: payloadMessages,
+          max_tokens: 1600,
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        console.error('Groq API error:', model, res.status, errText.slice(0, 160));
+        lastAttempt = { ok: false, status: res.status, message: errText };
+        // Retry smaller Groq model only on rate limit / unavailable model
+        if (res.status === 429 || res.status === 404 || res.status >= 500) {
+          continue;
+        }
+        return lastAttempt;
+      }
+      const data = await res.json();
+      const reply = extractOpenAiContent(data);
+      if (reply) return { ok: true, reply };
+      lastAttempt = { ok: false, status: 502, message: 'Empty Groq reply' };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Groq network error';
+      console.error('Groq API exception:', model, message.slice(0, 160));
+      lastAttempt = { ok: false, status: 502, message };
+    }
+  }
+
+  return lastAttempt;
+}
+
+async function callOpenRouter(apiKey: string, messages: IncomingChatMessage[], hasImage: boolean): Promise<ProviderAttempt> {
+  const payloadMessages = buildOpenAiMessages(messages, hasImage);
+  let lastAttempt: ProviderAttempt = { ok: false, message: 'OpenRouter failed' };
+  const referer = process.env.APP_URL?.trim() || 'https://prime-private-center.vercel.app';
+
+  for (const model of OPENROUTER_MODELS) {
+    try {
+      const res = await fetch(OPENROUTER_API_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': referer,
+          'X-Title': 'Prime Private Center',
+        },
+        body: JSON.stringify({
+          model,
+          messages: payloadMessages,
+          max_tokens: 1600,
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        console.error('OpenRouter API error:', model, res.status, errText.slice(0, 160));
+        lastAttempt = { ok: false, status: res.status, message: errText };
+        if (res.status === 429 || res.status === 404 || res.status >= 500) {
+          continue;
+        }
+        return lastAttempt;
+      }
+      const data = await res.json();
+      const reply = extractOpenAiContent(data);
+      if (reply) return { ok: true, reply };
+      lastAttempt = { ok: false, status: 502, message: 'Empty OpenRouter reply' };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'OpenRouter network error';
+      console.error('OpenRouter API exception:', model, message.slice(0, 160));
+      lastAttempt = { ok: false, status: 502, message };
+    }
+  }
+
+  return lastAttempt;
+}
+
 type InteractionContentBlock =
   | { type: 'text'; text: string }
   | { type: 'image'; mime_type: string; data: string };
@@ -51,82 +205,18 @@ type InteractionInputTurn =
   | { type: 'user_input'; content: InteractionContentBlock[] }
   | { type: 'model_output'; content: InteractionContentBlock[] };
 
-export function parseChatPayload(rawBody: unknown): { messages?: IncomingChatMessage[]; error?: string } {
-  if (!rawBody || typeof rawBody !== 'object') {
-    return { error: 'অবৈধ অনুরোধ। আবার চেষ্টা করুন।' };
-  }
-  const maybeMessages = (rawBody as { messages?: unknown }).messages;
-  if (!Array.isArray(maybeMessages) || maybeMessages.length === 0) {
-    return { error: 'অনুগ্রহ করে একটি প্রশ্ন লিখুন অথবা ছবি যুক্ত করুন।' };
-  }
-
-  const trimmed = maybeMessages.slice(-MAX_MESSAGES);
-  const validated: IncomingChatMessage[] = [];
-
-  for (const item of trimmed) {
-    if (!item || typeof item !== 'object') {
-      continue;
-    }
-    const role = (item as { role?: unknown }).role;
-    if (role !== 'user' && role !== 'assistant') {
-      continue;
-    }
-    const rawText = (item as { text?: unknown }).text;
-    const text = typeof rawText === 'string' ? rawText.trim().slice(0, MAX_TEXT_LENGTH) : '';
-    const rawImg = (item as { imageDataUrl?: unknown }).imageDataUrl;
-    const imageDataUrl =
-      typeof rawImg === 'string' && rawImg.length > 0 ? rawImg : undefined;
-
-    if (imageDataUrl && !parseImageDataUrl(imageDataUrl)) {
-      return { error: 'ছবির ফরম্যাট বা সাইজ সঠিক নয়। অনুগ্রহ করে JPEG, PNG বা WebP ছবি দিন।' };
-    }
-    if (!text && !imageDataUrl) {
-      continue;
-    }
-    validated.push({ role, text, imageDataUrl });
-  }
-
-  if (validated.length === 0) {
-    return { error: 'অনুগ্রহ করে একটি প্রশ্ন লিখুন অথবা ছবি যুক্ত করুন।' };
-  }
-  if (validated[validated.length - 1].role !== 'user') {
-    return { error: 'শেষ বার্তাটি শিক্ষার্থীর প্রশ্ন হতে হবে।' };
-  }
-
-  return { messages: validated };
-}
-
-export async function handleAiChatRequest(rawBody: unknown): Promise<ChatHandlerResult> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    return {
-      status: 503,
-      body: {
-        error: 'AI সেবাটি এখনো সক্রিয় করা হয়নি। অনুগ্রহ করে সার্ভার সেটিংসে GEMINI_API_KEY যুক্ত করুন।',
-      },
-    };
-  }
-
-  const parsed = parseChatPayload(rawBody);
-  if (parsed.error || !parsed.messages) {
-    return { status: 400, body: { error: parsed.error || 'অবৈধ প্রশ্ন।' } };
-  }
-
-  const messages = parsed.messages;
+async function callGemini(apiKey: string, messages: IncomingChatMessage[]): Promise<ProviderAttempt> {
   const ai = new GoogleGenAI({
     apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' }, timeout: 25_000 },
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' }, timeout: REQUEST_TIMEOUT_MS },
   });
 
-  // Build stateless input (single turn uses flat content array; multi-turn uses typed steps)
   let interactionInput: InteractionContentBlock[] | InteractionInputTurn[];
   if (messages.length === 1) {
     const blocks: InteractionContentBlock[] = [];
     if (messages[0].imageDataUrl) {
       const img = parseImageDataUrl(messages[0].imageDataUrl);
-      if (img) {
-        blocks.push({ type: 'image', mime_type: img.mime_type, data: img.data });
-      }
+      if (img) blocks.push({ type: 'image', mime_type: img.mime_type, data: img.data });
     }
     blocks.push({
       type: 'text',
@@ -141,24 +231,17 @@ export async function handleAiChatRequest(rawBody: unknown): Promise<ChatHandler
       const msg = messages[i];
       if (msg.role === 'user') {
         const content: InteractionContentBlock[] = [];
-        // Keep image payload on the latest message (or prior user messages within limits)
         if (msg.imageDataUrl && i >= messages.length - 4) {
           const img = parseImageDataUrl(msg.imageDataUrl);
-          if (img) {
-            content.push({ type: 'image', mime_type: img.mime_type, data: img.data });
-          }
+          if (img) content.push({ type: 'image', mime_type: img.mime_type, data: img.data });
         }
         const promptText =
           msg.text ||
           (msg.imageDataUrl
             ? 'এই ছবিটি মনোযোগ দিয়ে দেখে সহজ ও স্পষ্ট বাংলায় ব্যাখ্যা এবং উত্তর দাও।'
             : '');
-        if (promptText) {
-          content.push({ type: 'text', text: promptText });
-        }
-        if (content.length > 0) {
-          turns.push({ type: 'user_input', content });
-        }
+        if (promptText) content.push({ type: 'text', text: promptText });
+        if (content.length > 0) turns.push({ type: 'user_input', content });
       } else if (msg.text) {
         turns.push({ type: 'model_output', content: [{ type: 'text', text: msg.text }] });
       }
@@ -173,36 +256,132 @@ export async function handleAiChatRequest(rawBody: unknown): Promise<ChatHandler
       system_instruction: SYSTEM_INSTRUCTION,
       store: false,
     });
-
-    const reply = (interaction.output_text ?? '').trim();
+    const reply = cleanReplyText(interaction.output_text ?? '');
     if (!reply) {
-      return {
-        status: 502,
-        body: { error: 'AI থেকে উত্তর পাওয়া যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।' },
-      };
+      return { ok: false, status: 502, message: 'Empty Gemini reply' };
     }
-
-    return { status: 200, body: { reply } };
+    return { ok: true, reply };
   } catch (err) {
     const status = (err as { status?: number })?.status;
     const message = err instanceof Error ? err.message : '';
-    console.error('Gemini API error:', status, message.slice(0, 200));
+    console.error('Gemini API error:', status, message.slice(0, 160));
+    return { ok: false, status, message };
+  }
+}
 
-    if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(message)) {
-      return {
-        status: 429,
-        body: { error: 'আজকের ফ্রি AI ব্যবহারের সীমা শেষ হয়ে গেছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' },
-      };
+export function parseChatPayload(rawBody: unknown): { messages?: IncomingChatMessage[]; error?: string } {
+  if (!rawBody || typeof rawBody !== 'object') {
+    return { error: 'অবৈধ অনুরোধ। আবার চেষ্টা করুন।' };
+  }
+  const maybeMessages = (rawBody as { messages?: unknown }).messages;
+  if (!Array.isArray(maybeMessages) || maybeMessages.length === 0) {
+    return { error: 'অনুগ্রহ করে একটি প্রশ্ন লিখুন অথবা ছবি যুক্ত করুন।' };
+  }
+
+  const trimmed = maybeMessages.slice(-MAX_MESSAGES);
+  const validated: IncomingChatMessage[] = [];
+
+  for (const item of trimmed) {
+    if (!item || typeof item !== 'object') continue;
+    const role = (item as { role?: unknown }).role;
+    if (role !== 'user' && role !== 'assistant') continue;
+    const rawText = (item as { text?: unknown }).text;
+    const text = typeof rawText === 'string' ? rawText.trim().slice(0, MAX_TEXT_LENGTH) : '';
+    const rawImg = (item as { imageDataUrl?: unknown }).imageDataUrl;
+    const imageDataUrl = typeof rawImg === 'string' && rawImg.length > 0 ? rawImg : undefined;
+
+    if (imageDataUrl && !parseImageDataUrl(imageDataUrl)) {
+      return { error: 'ছবির ফরম্যাট বা সাইজ সঠিক নয়। অনুগ্রহ করে JPEG, PNG বা WebP ছবি দিন।' };
     }
-    if (status === 400 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(message)) {
-      return {
-        status: 502,
-        body: { error: 'AI API Key যাচাই করা যায়নি। অনুগ্রহ করে সার্ভার সেটিংসের Key পরীক্ষা করুন।' },
-      };
-    }
+    if (!text && !imageDataUrl) continue;
+    validated.push({ role, text, imageDataUrl });
+  }
+
+  if (validated.length === 0) {
+    return { error: 'অনুগ্রহ করে একটি প্রশ্ন লিখুন অথবা ছবি যুক্ত করুন।' };
+  }
+  if (validated[validated.length - 1].role !== 'user') {
+    return { error: 'শেষ বার্তাটি শিক্ষার্থীর প্রশ্ন হতে হবে।' };
+  }
+
+  return { messages: validated };
+}
+
+export async function handleAiChatRequest(rawBody: unknown): Promise<ChatHandlerResult> {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+
+  if (!groqKey && !openRouterKey && !geminiKey) {
     return {
-      status: 502,
-      body: { error: 'উত্তর তৈরি করতে সমস্যা হয়েছে। অনুগ্রহ করে একটু পর আবার চেষ্টা করুন।' },
+      status: 503,
+      body: {
+        error: 'AI সেবাটি এখনো চালু হয়নি। সার্ভারে ফ্রি GROQ_API_KEY বা OPENROUTER_API_KEY যুক্ত করুন।',
+      },
     };
   }
+
+  const parsed = parseChatPayload(rawBody);
+  if (parsed.error || !parsed.messages) {
+    return { status: 400, body: { error: parsed.error || 'অবৈধ প্রশ্ন।' } };
+  }
+
+  const messages = parsed.messages;
+  const hasImage = messages.some((m, idx) => Boolean(m.imageDataUrl) && idx >= messages.length - 4);
+
+  const attempts: Array<() => Promise<ProviderAttempt>> = [];
+  if (hasImage) {
+    if (openRouterKey) attempts.push(() => callOpenRouter(openRouterKey, messages, true));
+    if (geminiKey) attempts.push(() => callGemini(geminiKey, messages));
+  } else {
+    if (groqKey) attempts.push(() => callGroq(groqKey, messages));
+    if (openRouterKey) attempts.push(() => callOpenRouter(openRouterKey, messages, false));
+    if (geminiKey) attempts.push(() => callGemini(geminiKey, messages));
+  }
+
+  if (attempts.length === 0) {
+    return {
+      status: 503,
+      body: {
+        error: 'ছবি পড়ে উত্তর দেওয়ার জন্য ফ্রি OPENROUTER_API_KEY যুক্ত করুন (Groq শুধু টেক্সট প্রশ্নের জন্য)।',
+      },
+    };
+  }
+
+  let lastFail: { status?: number; message: string } | null = null;
+  for (const run of attempts) {
+    const result = await run();
+    if (result.ok) {
+      return { status: 200, body: { reply: result.reply } };
+    }
+    lastFail = { status: result.status, message: result.message };
+  }
+
+  const status = lastFail?.status;
+  const message = lastFail?.message ?? '';
+
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(message)) {
+    return {
+      status: 429,
+      body: { error: 'আজকের ফ্রি AI ব্যবহারের সীমা সাময়িকভাবে শেষ হয়ে গেছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' },
+    };
+  }
+  if (/free tier is not available|billing|project-unavailable/i.test(message)) {
+    return {
+      status: 402,
+      body: {
+        error: 'এই Google প্রজেক্টে ফ্রি টিয়ার চালু নেই। কার্ড ছাড়া ফ্রি ব্যবহারের জন্য GROQ_API_KEY অথবা OPENROUTER_API_KEY যুক্ত করুন।',
+      },
+    };
+  }
+  if (status === 401 || status === 403 || /API_KEY_INVALID|invalid api key|PERMISSION_DENIED/i.test(message)) {
+    return {
+      status: 502,
+      body: { error: 'AI API Key যাচাই করা যায়নি। অনুগ্রহ করে সার্ভার সেটিংসের Key পরীক্ষা করুন।' },
+    };
+  }
+  return {
+    status: 502,
+    body: { error: 'উত্তর তৈরি করতে সমস্যা হয়েছে। অনুগ্রহ করে একটু পর আবার চেষ্টা করুন।' },
+  };
 }
