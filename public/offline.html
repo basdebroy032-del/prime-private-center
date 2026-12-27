@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070a10" />
+    <title>Prime Private Center - অফলাইন</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: #070a10;
+        color: #f1f5f9;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        padding: 24px;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: #0d1321;
+        border: 1px solid rgba(51, 65, 85, 0.8);
+        border-radius: 20px;
+        padding: 32px 24px;
+        text-align: center;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      }
+      .icon {
+        width: 84px;
+        height: 84px;
+        border-radius: 20px;
+        margin: 0 auto 20px;
+        display: block;
+        border: 1px solid rgba(34, 211, 238, 0.25);
+      }
+      h1 {
+        font-size: 22px;
+        font-weight: 700;
+        color: #ffffff;
+        margin-bottom: 10px;
+      }
+      p {
+        font-size: 15px;
+        line-height: 1.6;
+        color: #cbd5e1;
+        margin-bottom: 24px;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: none;
+        border-radius: 12px;
+        background: #06b6d4;
+        color: #070a10;
+        font-size: 15px;
+        font-weight: 600;
+        padding: 12px 24px;
+        cursor: pointer;
+        width: 100%;
+      }
+      button:hover {
+        background: #22d3ee;
+      }
+      .brand {
+        margin-top: 20px;
+        font-size: 12px;
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <img src="/icons/icon-192x192.png" alt="Prime Private Center" class="icon" />
+      <h1>ইন্টারনেট সংযোগ নেই</h1>
+      <p>
+        এই মুহূর্তে আপনি অফলাইনে আছেন। ক্লাসের পড়া, বাড়ির কাজ ও নোটিশ দেখতে ইন্টারনেট সংযোগ চালু করে আবার চেষ্টা করুন।
+      </p>
+      <button type="button" onclick="window.location.reload()">আবার চেষ্টা করুন</button>
+      <div class="brand">Prime Private Center</div>
+    </main>
+  </body>
+</html>

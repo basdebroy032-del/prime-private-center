@@ -22,6 +22,8 @@ import { ImageLightboxModal } from './components/ImageLightboxModal';
 import { LessonCard } from './components/LessonCard';
 import { LessonModal } from './components/LessonModal';
 import { NoticeModal } from './components/NoticeModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { TeacherLoginModal } from './components/TeacherLoginModal';
 import {
   CENTER_NAME,
@@ -387,8 +389,9 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: Single primary action */}
-          <div className="shrink-0">
+          {/* Zone 3: Single primary action (+ optional install button when installable) */}
+          <div className="shrink-0 flex items-center gap-2">
+            <PWAInstallButton />
             {isTeacherMode ? (
               <button
                 type="button"
@@ -939,6 +942,8 @@ export default function App() {
           {toast.message}
         </div>
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }
