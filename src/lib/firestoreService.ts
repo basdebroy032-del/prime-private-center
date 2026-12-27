@@ -117,6 +117,7 @@ export function subscribeLessons(
           date: String(data.date ?? ''),
           classwork: String(data.classwork ?? ''),
           homework: String(data.homework ?? ''),
+          photoDataUrl: typeof data.photoDataUrl === 'string' && data.photoDataUrl.length > 0 ? data.photoDataUrl : undefined,
           isPublished: Boolean(data.isPublished),
           createdAt: data.createdAt,
           updatedAt: data.updatedAt,
@@ -211,6 +212,13 @@ export async function createLesson(pinHash: string, input: LessonFormInput): Pro
   if (!subject) throw new Error('সঠিক বিষয় নির্বাচন করুন।');
   const classwork = input.classwork.trim().slice(0, FIELD_LIMITS.classworkMax);
   const homework = input.homework.trim().slice(0, FIELD_LIMITS.homeworkMax);
+  const photoDataUrl =
+    typeof input.photoDataUrl === 'string' && input.photoDataUrl.length > 0
+      ? input.photoDataUrl
+      : '';
+  if (photoDataUrl.length > FIELD_LIMITS.photoDataUrlMax) {
+    throw new Error('ছবিটি অনেক বড়। অনুগ্রহ করে আরও ছোট একটি ছবি দিন।');
+  }
   if (!classwork) throw new Error('ক্লাসে যা পড়ানো হয়েছে তা লিখুন।');
   if (!isValidIsoDate(input.date)) throw new Error('সঠিক তারিখ নির্বাচন করুন।');
 
@@ -233,6 +241,7 @@ export async function createLesson(pinHash: string, input: LessonFormInput): Pro
       date: input.date,
       classwork,
       homework,
+      photoDataUrl,
       isPublished: true,
       actionNonce: nonce,
       createdAt: serverTimestamp(),
@@ -254,6 +263,13 @@ export async function updateLesson(
   if (!subject) throw new Error('সঠিক বিষয় নির্বাচন করুন।');
   const classwork = input.classwork.trim().slice(0, FIELD_LIMITS.classworkMax);
   const homework = input.homework.trim().slice(0, FIELD_LIMITS.homeworkMax);
+  const photoDataUrl =
+    typeof input.photoDataUrl === 'string' && input.photoDataUrl.length > 0
+      ? input.photoDataUrl
+      : '';
+  if (photoDataUrl.length > FIELD_LIMITS.photoDataUrlMax) {
+    throw new Error('ছবিটি অনেক বড়। অনুগ্রহ করে আরও ছোট একটি ছবি দিন।');
+  }
   if (!classwork) throw new Error('ক্লাসে যা পড়ানো হয়েছে তা লিখুন।');
   if (!isValidIsoDate(input.date)) throw new Error('সঠিক তারিখ নির্বাচন করুন।');
 
@@ -275,6 +291,7 @@ export async function updateLesson(
       date: input.date,
       classwork,
       homework,
+      photoDataUrl,
       isPublished: true,
       actionNonce: nonce,
       updatedAt: serverTimestamp(),
@@ -496,7 +513,7 @@ export async function seedStarterData(pinHash: string): Promise<void> {
     subjectId: 'bangla-1',
     year: '1st',
     examDate: nextWeek,
-    examTime: 'সকাল ১০:০০ AM',
+    examTime: 'সকাল ১০:০০',
     totalMarks: 50,
     syllabus: 'গদ্যাংশ: অপরিচিতা, বিলাসী। পদ্যাংশ: সোনার তরী, বিদ্রোহী।',
   });

@@ -133,7 +133,7 @@ test('sortExamsByDate places upcoming soonest first then past most recent first'
       id: 'future-near',
       title: 'কাছের পরীক্ষা',
       subjectId: 'ict',
-      subjectName: 'তথ্য ও যোগাযোগ প্রযুক্তি (ICT)',
+      subjectName: 'তথ্য ও যোগাযোগ প্রযুক্তি',
       year: '1st',
       group: 'compulsory',
       examDate: '2026-12-29',

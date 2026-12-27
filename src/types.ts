@@ -33,6 +33,7 @@ export interface LessonDoc {
   date: string;
   classwork: string;
   homework: string;
+  photoDataUrl?: string;
   isPublished: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -60,6 +61,7 @@ export interface LessonFormInput {
   date: string;
   classwork: string;
   homework: string;
+  photoDataUrl?: string;
 }
 
 export interface ExamFormInput {

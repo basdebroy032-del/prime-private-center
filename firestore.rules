@@ -103,6 +103,12 @@ service cloud.firestore {
       return val is string && val in ['1st', '2nd', 'single'];
     }
 
+    function isValidPhotoDataUrl(val) {
+      return val is string
+        && val.size() <= 500000
+        && (val == '' || (val.size() >= 23 && val[0:23] == 'data:image/jpeg;base64,'));
+    }
+
     function isValidLesson(data) {
       return data.keys().hasAll([
           'subjectId', 'subjectName', 'year', 'group', 'paper',
@@ -111,7 +117,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'subjectId', 'subjectName', 'year', 'group', 'paper',
-          'date', 'classwork', 'homework', 'isPublished', 'actionNonce',
+          'date', 'classwork', 'homework', 'photoDataUrl', 'isPublished', 'actionNonce',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.subjectId) && data.subjectId.size() <= 64
@@ -122,6 +128,7 @@ service cloud.firestore {
         && isValidIsoDate(data.date)
         && data.classwork is string && data.classwork.size() >= 1 && data.classwork.size() <= 3000
         && data.homework is string && data.homework.size() <= 3000
+        && (!('photoDataUrl' in data) || isValidPhotoDataUrl(data.photoDataUrl))
         && data.isPublished is bool
         && isValidNonce(data.actionNonce)
         && data.createdAt is timestamp
@@ -203,7 +210,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'subjectId', 'subjectName', 'year', 'group', 'paper',
-          'date', 'classwork', 'homework', 'isPublished', 'actionNonce', 'updatedAt'
+          'date', 'classwork', 'homework', 'photoDataUrl', 'isPublished', 'actionNonce', 'updatedAt'
         ])
         && hasValidPinProof(lessonId, incoming().actionNonce);
       allow delete: if isValidId(lessonId)

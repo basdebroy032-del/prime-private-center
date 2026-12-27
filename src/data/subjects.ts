@@ -75,7 +75,7 @@ export const HSC_SUBJECTS: HscSubject[] = [
   { id: 'bangla-2', name: 'বাংলা ২য় পত্র', shortName: 'বাংলা ২য়', group: 'compulsory', paper: '2nd', typicalYear: 'both' },
   { id: 'english-1', name: 'ইংরেজি ১ম পত্র', shortName: 'ইংরেজি ১ম', group: 'compulsory', paper: '1st', typicalYear: 'both' },
   { id: 'english-2', name: 'ইংরেজি ২য় পত্র', shortName: 'ইংরেজি ২য়', group: 'compulsory', paper: '2nd', typicalYear: 'both' },
-  { id: 'ict', name: 'তথ্য ও যোগাযোগ প্রযুক্তি (ICT)', shortName: 'ICT', group: 'compulsory', paper: 'single', typicalYear: 'both' },
+  { id: 'ict', name: 'তথ্য ও যোগাযোগ প্রযুক্তি', shortName: 'তথ্য ও প্রযুক্তি', group: 'compulsory', paper: 'single', typicalYear: 'both' },
 
   // Humanities (মানবিক শাখা)
   { id: 'history-1', name: 'ইতিহাস ১ম পত্র', shortName: 'ইতিহাস ১ম', group: 'humanities', paper: '1st', typicalYear: '1st' },
@@ -115,6 +115,48 @@ export function getSubjectsByGroup(group: SubjectGroup | 'all'): HscSubject[] {
   return HSC_SUBJECTS.filter((s) => s.group === group);
 }
 
+export interface FixedTeamMember {
+  id: string;
+  roleLabel: string;
+  name: string;
+  imagePath: string;
+  badgeClass: string;
+  borderClass: string;
+  nameClass: string;
+}
+
+/** Hardcoded team portraits (intentionally locked so teacher panel cannot edit them). */
+export const FIXED_DIRECTOR: FixedTeamMember = {
+  id: 'director',
+  roleLabel: 'পরিচালক',
+  name: 'মো আরমান হোসেন',
+  imagePath: '/assets/aistudio/file_00000000528c9211aae777ff0219d339_d3c78aa2.png',
+  badgeClass: 'bg-cyan-500/18 border border-cyan-400/30 text-cyan-300',
+  borderClass: 'border-cyan-500/35',
+  nameClass: 'text-cyan-300',
+};
+
+export const FIXED_CREATIVE_TEAM: FixedTeamMember[] = [
+  {
+    id: 'designer',
+    roleLabel: 'UI/UX DESIGNER',
+    name: 'Md. Hanif Islam',
+    imagePath: '/assets/aistudio/1798353859931_22a8eab4.jpg',
+    badgeClass: 'bg-violet-500/18 border border-violet-400/30 text-violet-300',
+    borderClass: 'border-violet-500/35',
+    nameClass: 'text-white',
+  },
+  {
+    id: 'developer',
+    roleLabel: 'WEB DEVELOPER',
+    name: 'Basudeb Fluxco',
+    imagePath: '/assets/aistudio/1798353877961_44de34e9.jpg',
+    badgeClass: 'bg-emerald-500/18 border border-emerald-400/30 text-emerald-400',
+    borderClass: 'border-emerald-500/35',
+    nameClass: 'text-white',
+  },
+];
+
 /** Validation constants kept synchronized with firebase-blueprint.json */
 export const FIELD_LIMITS = {
   noticeTextMax: 2000,
@@ -122,6 +164,7 @@ export const FIELD_LIMITS = {
   subjectNameMax: 160,
   classworkMax: 3000,
   homeworkMax: 3000,
+  photoDataUrlMax: 500000,
   examTitleMax: 200,
   examTimeMax: 60,
   syllabusMax: 3000,

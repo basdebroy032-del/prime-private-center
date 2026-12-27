@@ -25,7 +25,7 @@ export function ExamModal({ open, editingExam, onClose, onSave }: ExamModalProps
   const [year, setYear] = useState<YearLevel>('1st');
   const [title, setTitle] = useState('');
   const [examDate, setExamDate] = useState<string>(getTodayIsoDate());
-  const [examTime, setExamTime] = useState('সকাল ১০:০০ AM');
+  const [examTime, setExamTime] = useState('সকাল ১০:০০');
   const [totalMarks, setTotalMarks] = useState('50');
   const [syllabus, setSyllabus] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +48,7 @@ export function ExamModal({ open, editingExam, onClose, onSave }: ExamModalProps
       setYear('1st');
       setTitle('');
       setExamDate(getTodayIsoDate());
-      setExamTime('সকাল ১০:০০ AM');
+      setExamTime('সকাল ১০:০০');
       setTotalMarks('50');
       setSyllabus('');
     }
@@ -251,7 +251,7 @@ export function ExamModal({ open, editingExam, onClose, onSave }: ExamModalProps
                 maxLength={FIELD_LIMITS.examTimeMax}
                 value={examTime}
                 onChange={(e) => setExamTime(e.target.value)}
-                placeholder="সকাল ১০:০০ AM"
+                placeholder="সকাল ১০:০০"
                 className="w-full rounded-xl border border-slate-700 bg-[#070a10] px-3.5 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/40"
               />
             </div>

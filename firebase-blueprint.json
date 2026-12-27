@@ -140,6 +140,11 @@
           "maxLength": 3000,
           "description": "Assigned homework for students."
         },
+        "photoDataUrl": {
+          "type": "string",
+          "maxLength": 500000,
+          "description": "Optional compressed JPEG data URL photo attached to the lesson."
+        },
         "isPublished": {
           "type": "boolean",
           "description": "Whether visible to students."

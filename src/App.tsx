@@ -18,6 +18,7 @@ import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { CreditsFooter } from './components/CreditsFooter';
 import { ExamCard } from './components/ExamCard';
 import { ExamModal } from './components/ExamModal';
+import { ImageLightboxModal } from './components/ImageLightboxModal';
 import { LessonCard } from './components/LessonCard';
 import { LessonModal } from './components/LessonModal';
 import { NoticeModal } from './components/NoticeModal';
@@ -26,6 +27,8 @@ import {
   CENTER_NAME,
   DEFAULT_NOTICE_TEXT,
   DEFAULT_TAGLINE,
+  FIXED_CREATIVE_TEAM,
+  FIXED_DIRECTOR,
   GROUP_META,
   SUBJECT_GROUP_ORDER,
   YEAR_LABELS,
@@ -120,6 +123,7 @@ export default function App() {
   const [deleting, setDeleting] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [lightbox, setLightbox] = useState<{ src: string; alt: string; caption?: string } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   function showToast(message: string, tone: 'success' | 'error' = 'success') {
@@ -453,30 +457,52 @@ export default function App() {
 
           <aside
             aria-label="পরিচালনা ও নির্মাণ পরিচিতি"
-            className="lg:col-span-4 rounded-2xl border border-slate-800/90 bg-[#05070c] p-5 flex flex-col justify-center text-center"
+            className="lg:col-span-4 rounded-2xl border border-slate-800/90 bg-[#05070c] p-4 sm:p-5 flex flex-col justify-center gap-3"
           >
-            <div className="pb-3.5 border-b border-slate-800/90">
-              <p className="text-[11px] text-slate-400">পরিচালক</p>
-              <p className="text-base font-semibold text-cyan-300 mt-0.5">মো আরমান হোসেন</p>
-            </div>
-
-            <div className="py-3.5 border-b border-slate-800/90 flex flex-col items-center gap-1.5">
-              <span className="font-latin inline-block rounded-full bg-violet-500/18 border border-violet-400/25 px-3 py-0.5 text-[10px] font-semibold tracking-[0.08em] text-violet-300">
-                UI/UX DESIGNER
-              </span>
-              <p className="font-latin text-base font-bold text-white tracking-tight">
-                Md. Hanif Islam
-              </p>
-            </div>
-
-            <div className="pt-3.5 flex flex-col items-center gap-1.5">
-              <span className="font-latin inline-block rounded-full bg-emerald-500/18 border border-emerald-400/25 px-3 py-0.5 text-[10px] font-semibold tracking-[0.08em] text-emerald-400">
-                WEB DEVELOPER
-              </span>
-              <p className="font-latin text-base font-bold text-white tracking-tight">
-                Basudeb Fluxco
-              </p>
-            </div>
+            {[FIXED_DIRECTOR, ...FIXED_CREATIVE_TEAM].map((member, index) => (
+              <div
+                key={member.id}
+                className={`flex items-center gap-3.5 ${
+                  index < 2 ? 'pb-3 border-b border-slate-800/90' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightbox({
+                      src: member.imagePath,
+                      alt: member.name,
+                      caption: `${member.roleLabel} · ${member.name}`,
+                    })
+                  }
+                  aria-label={`${member.name} এর ছবি বড় করে দেখুন`}
+                  className={`shrink-0 h-14 w-14 overflow-hidden rounded-xl border ${member.borderClass} bg-[#0b101b] cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400`}
+                >
+                  <img
+                    src={member.imagePath}
+                    alt={`${member.name} — ${member.roleLabel}`}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+                <div className="min-w-0 text-left">
+                  <span
+                    className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.06em] ${
+                      member.id === 'director' ? '' : 'font-latin'
+                    } ${member.badgeClass}`}
+                  >
+                    {member.roleLabel}
+                  </span>
+                  <p
+                    className={`mt-1 text-sm font-bold truncate ${
+                      member.id === 'director' ? '' : 'font-latin'
+                    } ${member.nameClass}`}
+                  >
+                    {member.name}
+                  </p>
+                </div>
+              </div>
+            ))}
           </aside>
         </section>
 
@@ -769,6 +795,7 @@ export default function App() {
                               setLessonModalOpen(true);
                             }}
                             onDelete={(item) => setDeleteTarget({ kind: 'lesson', item })}
+                            onZoomPhoto={(src, alt, caption) => setLightbox({ src, alt, caption })}
                           />
                         ))}
                       </div>
@@ -828,7 +855,9 @@ export default function App() {
         )}
       </main>
 
-      <CreditsFooter />
+      <CreditsFooter
+        onZoomPhoto={(src, alt, caption) => setLightbox({ src, alt, caption })}
+      />
 
       {/* Modals */}
       <TeacherLoginModal
@@ -887,6 +916,13 @@ export default function App() {
         deleting={deleting}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <ImageLightboxModal
+        src={lightbox?.src ?? null}
+        alt={lightbox?.alt ?? ''}
+        caption={lightbox?.caption}
+        onClose={() => setLightbox(null)}
       />
 
       {/* Transient toast feedback */}

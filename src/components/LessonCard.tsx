@@ -1,4 +1,4 @@
-import { Pencil, Trash2 } from 'lucide-react';
+import { Maximize2, Pencil, Trash2 } from 'lucide-react';
 import { GROUP_META, YEAR_LABELS } from '../data/subjects';
 import type { LessonDoc } from '../types';
 
@@ -7,9 +7,16 @@ interface LessonCardProps {
   isTeacherMode: boolean;
   onEdit: (lesson: LessonDoc) => void;
   onDelete: (lesson: LessonDoc) => void;
+  onZoomPhoto: (src: string, alt: string, caption?: string) => void;
 }
 
-export function LessonCard({ lesson, isTeacherMode, onEdit, onDelete }: LessonCardProps) {
+export function LessonCard({
+  lesson,
+  isTeacherMode,
+  onEdit,
+  onDelete,
+  onZoomPhoto,
+}: LessonCardProps) {
   const meta = GROUP_META[lesson.group];
 
   return (
@@ -66,6 +73,46 @@ export function LessonCard({ lesson, isTeacherMode, onEdit, onDelete }: LessonCa
             {lesson.homework ? lesson.homework : 'আজ কোনো বাড়ির কাজ দেওয়া হয়নি।'}
           </p>
         </div>
+
+        {lesson.photoDataUrl && (
+          <div className="border-t border-slate-800/90 pt-4">
+            <div className="flex items-center justify-between gap-3 mb-2">
+              <p className="text-xs font-medium text-slate-400">সংযুক্ত ছবি</p>
+              <button
+                type="button"
+                onClick={() =>
+                  onZoomPhoto(
+                    lesson.photoDataUrl!,
+                    `${lesson.subjectName} এর ছবি`,
+                    lesson.subjectName,
+                  )
+                }
+                className="inline-flex items-center gap-1 text-xs text-cyan-300 hover:text-cyan-200 cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                বড় করে দেখুন
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onZoomPhoto(
+                  lesson.photoDataUrl!,
+                  `${lesson.subjectName} এর ছবি`,
+                  lesson.subjectName,
+                )
+              }
+              className="block w-full overflow-hidden rounded-xl border border-slate-700/90 bg-[#070a10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-zoom-in"
+            >
+              <img
+                src={lesson.photoDataUrl}
+                alt={`${lesson.subjectName} এর সংযুক্ত ছবি`}
+                referrerPolicy="no-referrer"
+                className="max-h-80 w-full object-contain hover:scale-[1.01] transition-transform duration-150"
+              />
+            </button>
+          </div>
+        )}
       </div>
     </article>
   );
