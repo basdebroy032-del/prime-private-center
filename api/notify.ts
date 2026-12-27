@@ -83,27 +83,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   webPush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
 
-  const listRes = await fetch(`${DOCS_BASE}/push_subscriptions?pageSize=200&key=${encodeURIComponent(FIREBASE_API_KEY)}`);
+  const listRes = await fetch(`${DOCS_BASE}:runQuery?key=${encodeURIComponent(FIREBASE_API_KEY)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'push_subscriptions' }],
+        limit: 200,
+      },
+    }),
+  });
   if (!listRes.ok) {
-    res.status(200).json({ ok: true, configured: true, sent: 0, total: 0 });
+    console.error('Failed to query push_subscriptions:', listRes.status);
+    res.status(502).json({ ok: false, configured: true, error: 'Failed to read subscribers.' });
     return;
   }
 
-  const data = (await listRes.json().catch(() => ({}))) as {
-    documents?: Array<{
+  const rows = (await listRes.json().catch(() => [])) as Array<{
+    document?: {
       name?: string;
       fields?: {
         endpoint?: { stringValue?: string };
         p256dh?: { stringValue?: string };
         auth?: { stringValue?: string };
       };
-    }>;
-  };
-  const docs = data.documents ?? [];
+    };
+  }>;
+  const docs = (Array.isArray(rows) ? rows : []).map((r) => r.document).filter((d): d is NonNullable<typeof d> => Boolean(d));
   const payload = JSON.stringify({ title, body: text, url: targetUrl, tag });
 
   let sent = 0;
   let removed = 0;
+  let failed = 0;
   await Promise.allSettled(
     docs.map(async (d) => {
       const endpoint = d.fields?.endpoint?.stringValue;
@@ -121,10 +132,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           await fetch(`${DOCS_BASE}/push_subscriptions/${docId}?key=${encodeURIComponent(FIREBASE_API_KEY)}`, {
             method: 'DELETE',
           }).catch(() => {});
+        } else {
+          failed += 1;
+          console.error('webPush error:', code);
         }
       }
     }),
   );
 
-  res.status(200).json({ ok: true, configured: true, sent, removed, total: docs.length });
+  res.status(200).json({ ok: true, configured: true, sent, removed, failed, total: docs.length });
 }

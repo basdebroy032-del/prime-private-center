@@ -83,22 +83,35 @@ interface StoredSubDoc {
 }
 
 async function listPushSubscriptions(cfg: FirebaseAppletConfig): Promise<StoredSubDoc[]> {
-  const url = `${getFirestoreBaseUrl(cfg)}/push_subscriptions?pageSize=200&key=${encodeURIComponent(cfg.apiKey)}`;
-  const res = await fetch(url);
-  if (!res.ok) return [];
-  const data = (await res.json().catch(() => ({}))) as {
-    documents?: Array<{
+  const url = `${getFirestoreBaseUrl(cfg)}:runQuery?key=${encodeURIComponent(cfg.apiKey)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'push_subscriptions' }],
+        limit: 200,
+      },
+    }),
+  });
+  if (!res.ok) {
+    console.error('Failed to query push_subscriptions:', res.status);
+    return [];
+  }
+  const rows = (await res.json().catch(() => [])) as Array<{
+    document?: {
       name?: string;
       fields?: {
         endpoint?: { stringValue?: string };
         p256dh?: { stringValue?: string };
         auth?: { stringValue?: string };
       };
-    }>;
-  };
-  const docs = data.documents ?? [];
+    };
+  }>;
   const subs: StoredSubDoc[] = [];
-  for (const d of docs) {
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const d = row.document;
+    if (!d) continue;
     const endpoint = d.fields?.endpoint?.stringValue;
     const p256dh = d.fields?.p256dh?.stringValue;
     const auth = d.fields?.auth?.stringValue;
