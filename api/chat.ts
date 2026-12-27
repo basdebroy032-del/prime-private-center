@@ -22,24 +22,21 @@ const SYSTEM_INSTRUCTION =
 const MAX_MESSAGES = 12;
 const MAX_TEXT_LENGTH = 3000;
 const MAX_IMAGE_DATA_URL_LENGTH = 1_500_000;
-const REQUEST_TIMEOUT_MS = 22_000;
-
-const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
-
-const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const OPENROUTER_MODELS = ['openrouter/free', 'google/gemma-4-31b-it:free'];
-
-const ALLOWED_IMAGE_PREFIXES = [
-  { prefix: 'data:image/jpeg;base64,', mime: 'image/jpeg' },
-  { prefix: 'data:image/png;base64,', mime: 'image/png' },
-  { prefix: 'data:image/webp;base64,', mime: 'image/webp' },
-];
+const REQUEST_TIMEOUT_MS = 20_000;
 
 interface ChatMsg {
   role: 'user' | 'assistant';
   text: string;
   imageDataUrl?: string;
+}
+
+interface OpenAiProviderConfig {
+  name: string;
+  url: string;
+  apiKey: string;
+  models: string[];
+  includeImages: boolean;
+  extraHeaders?: Record<string, string>;
 }
 
 type ProviderAttempt =
@@ -55,10 +52,14 @@ interface OpenAiMessage {
   content: string | OpenAiContentPart[];
 }
 
+const ALLOWED_IMAGE_PREFIXES = [
+  { prefix: 'data:image/jpeg;base64,', mime: 'image/jpeg' },
+  { prefix: 'data:image/png;base64,', mime: 'image/png' },
+  { prefix: 'data:image/webp;base64,', mime: 'image/webp' },
+];
+
 function parseImageDataUrl(dataUrl: string): { mime_type: string; data: string } | null {
-  if (typeof dataUrl !== 'string' || dataUrl.length > MAX_IMAGE_DATA_URL_LENGTH) {
-    return null;
-  }
+  if (typeof dataUrl !== 'string' || dataUrl.length > MAX_IMAGE_DATA_URL_LENGTH) return null;
   for (const entry of ALLOWED_IMAGE_PREFIXES) {
     if (dataUrl.startsWith(entry.prefix)) {
       const base64 = dataUrl.slice(entry.prefix.length).trim();
@@ -70,9 +71,7 @@ function parseImageDataUrl(dataUrl: string): { mime_type: string; data: string }
 }
 
 function cleanReplyText(raw: string): string {
-  return raw
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .trim();
+  return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 }
 
 function extractOpenAiContent(data: unknown): string {
@@ -112,24 +111,25 @@ function buildOpenAiMessages(messages: ChatMsg[], includeImages: boolean): OpenA
   return result;
 }
 
-async function callGroq(apiKey: string, messages: ChatMsg[]): Promise<ProviderAttempt> {
-  const payloadMessages = buildOpenAiMessages(messages, false);
-  let lastAttempt: ProviderAttempt = { ok: false, message: 'Groq failed' };
+async function callOpenAiCompatible(cfg: OpenAiProviderConfig, messages: ChatMsg[]): Promise<ProviderAttempt> {
+  const payloadMessages = buildOpenAiMessages(messages, cfg.includeImages);
+  let lastAttempt: ProviderAttempt = { ok: false, message: `${cfg.name} failed` };
 
-  for (const model of GROQ_MODELS) {
+  for (const model of cfg.models) {
     try {
-      const res = await fetch(GROQ_API_URL, {
+      const res = await fetch(cfg.url, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${cfg.apiKey}`,
           'Content-Type': 'application/json',
+          ...(cfg.extraHeaders ?? {}),
         },
         body: JSON.stringify({ model, messages: payloadMessages, max_tokens: 1600 }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
-        console.error('Groq API error:', model, res.status, errText.slice(0, 160));
+        console.error(`${cfg.name} API error:`, model, res.status, errText.slice(0, 160));
         lastAttempt = { ok: false, status: res.status, message: errText };
         if (res.status === 429 || res.status === 404 || res.status >= 500) continue;
         return lastAttempt;
@@ -137,47 +137,10 @@ async function callGroq(apiKey: string, messages: ChatMsg[]): Promise<ProviderAt
       const data = await res.json();
       const reply = extractOpenAiContent(data);
       if (reply) return { ok: true, reply };
-      lastAttempt = { ok: false, status: 502, message: 'Empty Groq reply' };
+      lastAttempt = { ok: false, status: 502, message: `Empty ${cfg.name} reply` };
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Groq network error';
-      console.error('Groq API exception:', model, message.slice(0, 160));
-      lastAttempt = { ok: false, status: 502, message };
-    }
-  }
-  return lastAttempt;
-}
-
-async function callOpenRouter(apiKey: string, messages: ChatMsg[], hasImage: boolean): Promise<ProviderAttempt> {
-  const payloadMessages = buildOpenAiMessages(messages, hasImage);
-  let lastAttempt: ProviderAttempt = { ok: false, message: 'OpenRouter failed' };
-
-  for (const model of OPENROUTER_MODELS) {
-    try {
-      const res = await fetch(OPENROUTER_API_URL, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://prime-private-center.vercel.app',
-          'X-Title': 'Prime Private Center',
-        },
-        body: JSON.stringify({ model, messages: payloadMessages, max_tokens: 1600 }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        console.error('OpenRouter API error:', model, res.status, errText.slice(0, 160));
-        lastAttempt = { ok: false, status: res.status, message: errText };
-        if (res.status === 429 || res.status === 404 || res.status >= 500) continue;
-        return lastAttempt;
-      }
-      const data = await res.json();
-      const reply = extractOpenAiContent(data);
-      if (reply) return { ok: true, reply };
-      lastAttempt = { ok: false, status: 502, message: 'Empty OpenRouter reply' };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'OpenRouter network error';
-      console.error('OpenRouter API exception:', model, message.slice(0, 160));
+      const message = err instanceof Error ? err.message : `${cfg.name} network error`;
+      console.error(`${cfg.name} API exception:`, model, message.slice(0, 160));
       lastAttempt = { ok: false, status: 502, message };
     }
   }
@@ -243,7 +206,11 @@ async function callGemini(apiKey: string, messages: ChatMsg[]): Promise<Provider
   } catch (err) {
     const status = (err as { status?: number })?.status;
     const message = err instanceof Error ? err.message : '';
-    console.error('Gemini API error:', status, message.slice(0, 160));
+    if (/free tier is not available|billing|project-unavailable/i.test(message)) {
+      console.warn('Gemini free tier unavailable for current project (configure billing or free fallback key).');
+    } else {
+      console.error('Gemini API error:', status, message.slice(0, 160));
+    }
     return { ok: false, status, message };
   }
 }
@@ -257,13 +224,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
-  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const cerebrasKey = process.env.CEREBRAS_API_KEY?.trim();
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
+  const cohereKey = process.env.COHERE_API_KEY?.trim();
+  const groqKey = process.env.GROQ_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
 
-  if (!groqKey && !openRouterKey && !geminiKey) {
+  if (!cerebrasKey && !openRouterKey && !cohereKey && !groqKey && !geminiKey) {
     res.status(503).json({
-      error: 'AI সেবাটি এখনো চালু হয়নি। Vercel Settings → Environment Variables-এ ফ্রি GROQ_API_KEY অথবা OPENROUTER_API_KEY যুক্ত করে Redeploy করুন।',
+      error: 'AI সেবাটি এখনো চালু হয়নি। Vercel Settings → Environment Variables-এ ফ্রি CEREBRAS_API_KEY, OPENROUTER_API_KEY অথবা COHERE_API_KEY যুক্ত করে Redeploy করুন।',
     });
     return;
   }
@@ -300,17 +269,106 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const attempts: Array<() => Promise<ProviderAttempt>> = [];
   if (hasImage) {
-    if (openRouterKey) attempts.push(() => callOpenRouter(openRouterKey, messages, true));
+    if (openRouterKey) {
+      attempts.push(() =>
+        callOpenAiCompatible(
+          {
+            name: 'OpenRouter',
+            url: 'https://openrouter.ai/api/v1/chat/completions',
+            apiKey: openRouterKey,
+            models: ['openrouter/free', 'google/gemma-4-31b-it:free'],
+            includeImages: true,
+            extraHeaders: {
+              'HTTP-Referer': 'https://prime-private-center.vercel.app',
+              'X-Title': 'Prime Private Center',
+            },
+          },
+          messages,
+        ),
+      );
+    }
+    if (cohereKey) {
+      attempts.push(() =>
+        callOpenAiCompatible(
+          {
+            name: 'Cohere',
+            url: 'https://api.cohere.ai/compatibility/v1/chat/completions',
+            apiKey: cohereKey,
+            models: ['command-a-plus-05-2026'],
+            includeImages: true,
+          },
+          messages,
+        ),
+      );
+    }
     if (geminiKey) attempts.push(() => callGemini(geminiKey, messages));
   } else {
-    if (groqKey) attempts.push(() => callGroq(groqKey, messages));
-    if (openRouterKey) attempts.push(() => callOpenRouter(openRouterKey, messages, false));
+    if (cerebrasKey) {
+      attempts.push(() =>
+        callOpenAiCompatible(
+          {
+            name: 'Cerebras',
+            url: 'https://api.cerebras.ai/v1/chat/completions',
+            apiKey: cerebrasKey,
+            models: ['gpt-oss-120b', 'qwen-3.8-27b'],
+            includeImages: false,
+          },
+          messages,
+        ),
+      );
+    }
+    if (groqKey) {
+      attempts.push(() =>
+        callOpenAiCompatible(
+          {
+            name: 'Groq',
+            url: 'https://api.groq.com/openai/v1/chat/completions',
+            apiKey: groqKey,
+            models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
+            includeImages: false,
+          },
+          messages,
+        ),
+      );
+    }
+    if (openRouterKey) {
+      attempts.push(() =>
+        callOpenAiCompatible(
+          {
+            name: 'OpenRouter',
+            url: 'https://openrouter.ai/api/v1/chat/completions',
+            apiKey: openRouterKey,
+            models: ['openrouter/free', 'google/gemma-4-31b-it:free'],
+            includeImages: false,
+            extraHeaders: {
+              'HTTP-Referer': 'https://prime-private-center.vercel.app',
+              'X-Title': 'Prime Private Center',
+            },
+          },
+          messages,
+        ),
+      );
+    }
+    if (cohereKey) {
+      attempts.push(() =>
+        callOpenAiCompatible(
+          {
+            name: 'Cohere',
+            url: 'https://api.cohere.ai/compatibility/v1/chat/completions',
+            apiKey: cohereKey,
+            models: ['command-a-plus-05-2026', 'command-a-03-2025'],
+            includeImages: false,
+          },
+          messages,
+        ),
+      );
+    }
     if (geminiKey) attempts.push(() => callGemini(geminiKey, messages));
   }
 
   if (attempts.length === 0) {
     res.status(503).json({
-      error: 'ছবি পড়ে উত্তর দেওয়ার জন্য Vercel-এ ফ্রি OPENROUTER_API_KEY যুক্ত করে Redeploy করুন (Groq শুধু টেক্সট প্রশ্নের জন্য)।',
+      error: 'ছবি পড়ে উত্তর দেওয়ার জন্য Vercel-এ ফ্রি OPENROUTER_API_KEY অথবা COHERE_API_KEY যুক্ত করে Redeploy করুন।',
     });
     return;
   }
@@ -329,12 +387,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const message = lastFail?.message ?? '';
 
   if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(message)) {
-    res.status(429).json({ error: 'আজকের ফ্রি AI ব্যবহারের সীমা সাময়িকভাবে শেষ হয়ে গেছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' });
+    res.status(429).json({ error: 'সবগুলো ফ্রি AI-এর সীমা সাময়িকভাবে শেষ হয়ে গেছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' });
     return;
   }
   if (/free tier is not available|billing|project-unavailable/i.test(message)) {
     res.status(402).json({
-      error: 'এই Google প্রজেক্টে ফ্রি টিয়ার চালু নেই। কার্ড ছাড়া ফ্রি ব্যবহারের জন্য Vercel-এ GROQ_API_KEY অথবা OPENROUTER_API_KEY যুক্ত করুন।',
+      error: 'এই Google প্রজেক্টে ফ্রি টিয়ার চালু নেই। কার্ড ছাড়া ফ্রি ব্যবহারের জন্য Vercel-এ CEREBRAS_API_KEY, OPENROUTER_API_KEY অথবা COHERE_API_KEY যুক্ত করুন।',
     });
     return;
   }
