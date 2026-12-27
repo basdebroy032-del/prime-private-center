@@ -268,6 +268,35 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PushSubscription": {
+      "title": "PushSubscription",
+      "description": "Browser Web Push subscription metadata for sending background alerts when new notices, lessons, or exams are posted.",
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "maxLength": 1000,
+          "pattern": "^https://.*",
+          "description": "HTTPS push service endpoint URL provided by the browser."
+        },
+        "p256dh": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Client ECDH public key for Web Push payload encryption."
+        },
+        "auth": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Client authentication secret for Web Push payload encryption."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the subscription was saved."
+        }
+      },
+      "required": ["endpoint", "p256dh", "auth", "updatedAt"]
     }
   },
   "firestore": {
@@ -290,6 +319,10 @@
     "/exams/{examId}": {
       "schema": { "$ref": "#/entities/Exam" },
       "description": "Published exam schedule and syllabus entries."
+    },
+    "/push_subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/PushSubscription" },
+      "description": "Web Push subscriptions keyed by SHA-256 hash of the push endpoint."
     }
   }
 }

@@ -161,6 +161,16 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidPushSubscription(data) {
+      return data.keys().hasAll(['endpoint', 'p256dh', 'auth', 'updatedAt'])
+        && data.keys().hasOnly(['endpoint', 'p256dh', 'auth', 'updatedAt'])
+        && data.endpoint is string && data.endpoint.size() >= 12 && data.endpoint.size() <= 1000
+        && data.endpoint[0:8] == 'https://'
+        && data.p256dh is string && data.p256dh.size() >= 16 && data.p256dh.size() <= 300
+        && data.auth is string && data.auth.size() >= 8 && data.auth.size() <= 120
+        && data.updatedAt == request.time;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -235,6 +245,15 @@ service cloud.firestore {
         && hasValidPinProof(examId, incoming().actionNonce);
       allow delete: if isValidId(examId)
         && hasValidPinProofForDelete(examId);
+    }
+
+    // Web Push notification subscriptions (cannot be abused without private VAPID key)
+    match /push_subscriptions/{subId} {
+      allow get: if isValidPinHash(subId);
+      allow list: if true;
+      allow create, update: if isValidPinHash(subId)
+        && isValidPushSubscription(incoming());
+      allow delete: if isValidPinHash(subId);
     }
   }
 }

@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleAiChatRequest } from './server/aiChatHandler.ts';
+import { getPushPublicConfig, handlePushNotifyRequest } from './server/pushHandler.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,6 +41,16 @@ app.post('/api/chat', async (req, res) => {
     return;
   }
   const result = await handleAiChatRequest(req.body);
+  res.status(result.status).json(result.body);
+});
+
+app.get('/api/push-config', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(getPushPublicConfig());
+});
+
+app.post('/api/notify', async (req, res) => {
+  const result = await handlePushNotifyRequest(req.body);
   res.status(result.status).json(result.body);
 });
 

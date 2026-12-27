@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ppc-static-v2';
+const CACHE_NAME = 'ppc-static-v3';
 
 const PRECACHE_ASSETS = [
   '/offline.html',
@@ -126,4 +126,63 @@ self.addEventListener('fetch', (event) => {
       }),
     );
   }
+});
+
+// Background Web Push notification display (works even when the app is closed)
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'প্রাইম প্রাইভেট সেন্টার',
+    body: 'নতুন নোটিশ বা পড়া যুক্ত হয়েছে। দেখতে ট্যাপ করুন।',
+    url: '/',
+    tag: 'ppc-update',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.title === 'string' && parsed.title.trim()) payload.title = parsed.title.trim().slice(0, 120);
+        if (typeof parsed.body === 'string' && parsed.body.trim()) payload.body = parsed.body.trim().slice(0, 260);
+        if (typeof parsed.url === 'string' && parsed.url.startsWith('/')) payload.url = parsed.url;
+        if (typeof parsed.tag === 'string' && parsed.tag.trim()) payload.tag = parsed.tag.trim().slice(0, 64);
+      }
+    } catch {
+      const raw = event.data.text();
+      if (raw && raw.trim()) payload.body = raw.trim().slice(0, 260);
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icons/icon-192x192.png',
+      badge: '/icons/icon-192x192.png',
+      tag: payload.tag,
+      renotify: true,
+      vibrate: [150, 80, 150],
+      data: { url: payload.url },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl =
+    event.notification.data && typeof event.notification.data.url === 'string' && event.notification.data.url.startsWith('/')
+      ? event.notification.data.url
+      : '/';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    }),
+  );
 });

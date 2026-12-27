@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
   BookOpen,
   CalendarDays,
   Check,
@@ -24,6 +25,7 @@ import { ImageLightboxModal } from './components/ImageLightboxModal';
 import { LessonCard } from './components/LessonCard';
 import { LessonModal } from './components/LessonModal';
 import { NoticeModal } from './components/NoticeModal';
+import { NotificationModal } from './components/NotificationModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { TeacherLoginModal } from './components/TeacherLoginModal';
@@ -36,8 +38,15 @@ import {
   GROUP_META,
   SUBJECT_GROUP_ORDER,
   YEAR_LABELS,
+  getSubjectById,
   getSubjectsByGroup,
 } from './data/subjects';
+import {
+  getSavedNotificationPref,
+  isNotificationSupported,
+  showLocalNotification,
+  triggerPushBroadcast,
+} from './lib/notifications';
 import { testConnection } from './lib/firebase';
 import {
   changeTeacherPin,
@@ -129,7 +138,21 @@ export default function App() {
   const [copiedShare, setCopiedShare] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; caption?: string } | null>(null);
   const [aiTutorOpen, setAiTutorOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() =>
+    isNotificationSupported() && Notification.permission === 'granted' && getSavedNotificationPref(),
+  );
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  const notifEnabledRef = useRef(notificationsEnabled);
+  const lastNoticeRef = useRef<string | null>(null);
+  const seenLessonIdsRef = useRef<Set<string> | null>(null);
+  const seenExamIdsRef = useRef<Set<string> | null>(null);
+  const lastSelfActionAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    notifEnabledRef.current = notificationsEnabled;
+  }, [notificationsEnabled]);
 
   function showToast(message: string, tone: 'success' | 'error' = 'success') {
     const id = Date.now();
@@ -143,7 +166,18 @@ export default function App() {
     void testConnection();
     const unsubSettings = subscribeSettings(
       (data) => {
-        if (data) setSettings(data);
+        if (!data) return;
+        setSettings(data);
+        const isFreshUpdate =
+          lastNoticeRef.current !== null &&
+          lastNoticeRef.current !== data.noticeText &&
+          Date.now() - lastSelfActionAtRef.current > 4000;
+        if (isFreshUpdate && notifEnabledRef.current) {
+          const preview = data.noticeText.slice(0, 120);
+          showToast(`নতুন নোটিশ: ${preview}`);
+          void showLocalNotification('নতুন নোটিশ — প্রাইম প্রাইভেট সেন্টার', preview, 'ppc-notice');
+        }
+        lastNoticeRef.current = data.noticeText;
       },
       () => setLoadError('নোটিশ লোড করতে সমস্যা হয়েছে।'),
     );
@@ -151,6 +185,18 @@ export default function App() {
       (items) => {
         setLessons(items);
         setLoadingLessons(false);
+        if (seenLessonIdsRef.current === null) {
+          seenLessonIdsRef.current = new Set(items.map((x) => x.id));
+          return;
+        }
+        const newlyAdded = items.filter((x) => !seenLessonIdsRef.current!.has(x.id));
+        seenLessonIdsRef.current = new Set(items.map((x) => x.id));
+        if (newlyAdded.length > 0 && Date.now() - lastSelfActionAtRef.current > 4000 && notifEnabledRef.current) {
+          const latest = newlyAdded[0];
+          const body = `${latest.subjectName}: ${latest.classwork.slice(0, 90)}`;
+          showToast(`নতুন পড়া: ${latest.subjectName}`);
+          void showLocalNotification('নতুন পড়া যুক্ত হয়েছে', body, `ppc-lesson-${latest.id}`);
+        }
       },
       () => {
         setLoadingLessons(false);
@@ -161,6 +207,18 @@ export default function App() {
       (items) => {
         setExams(items);
         setLoadingExams(false);
+        if (seenExamIdsRef.current === null) {
+          seenExamIdsRef.current = new Set(items.map((x) => x.id));
+          return;
+        }
+        const newlyAdded = items.filter((x) => !seenExamIdsRef.current!.has(x.id));
+        seenExamIdsRef.current = new Set(items.map((x) => x.id));
+        if (newlyAdded.length > 0 && Date.now() - lastSelfActionAtRef.current > 4000 && notifEnabledRef.current) {
+          const latest = newlyAdded[0];
+          const body = `${latest.title} (${latest.subjectName})`;
+          showToast(`নতুন পরীক্ষা: ${latest.title}`);
+          void showLocalNotification('নতুন পরীক্ষার সময়সূচী', body, `ppc-exam-${latest.id}`);
+        }
       },
       () => {
         setLoadingExams(false);
@@ -260,29 +318,52 @@ export default function App() {
 
   async function handleSaveNotice(input: NoticeFormInput) {
     if (!teacherPinHash) return;
+    lastSelfActionAtRef.current = Date.now();
     await saveNoticeSettings(teacherPinHash, input);
     showToast('নোটিশ সফলভাবে সেভ হয়েছে।');
+    triggerPushBroadcast(
+      teacherPinHash,
+      'নতুন নোটিশ — প্রাইম প্রাইভেট সেন্টার',
+      input.noticeText.trim().slice(0, 140),
+      'ppc-notice',
+    );
   }
 
   async function handleSaveLesson(input: LessonFormInput, lessonId?: string) {
     if (!teacherPinHash) return;
+    lastSelfActionAtRef.current = Date.now();
     if (lessonId) {
       await updateLesson(teacherPinHash, lessonId, input);
       showToast('পড়া ও বাড়ির কাজ আপডেট হয়েছে।');
     } else {
       await createLesson(teacherPinHash, input);
       showToast('নতুন পড়া সফলভাবে যোগ হয়েছে।');
+      const subjectName = getSubjectById(input.subjectId)?.name ?? 'নতুন বিষয়';
+      triggerPushBroadcast(
+        teacherPinHash,
+        'নতুন পড়া যুক্ত হয়েছে',
+        `${subjectName}: ${input.classwork.trim().slice(0, 100)}`,
+        'ppc-lesson',
+      );
     }
   }
 
   async function handleSaveExam(input: ExamFormInput, examId?: string) {
     if (!teacherPinHash) return;
+    lastSelfActionAtRef.current = Date.now();
     if (examId) {
       await updateExam(teacherPinHash, examId, input);
       showToast('পরীক্ষার সময়সূচী আপডেট হয়েছে।');
     } else {
       await createExam(teacherPinHash, input);
       showToast('নতুন পরীক্ষা সফলভাবে যোগ হয়েছে।');
+      const subjectName = getSubjectById(input.subjectId)?.name ?? '';
+      triggerPushBroadcast(
+        teacherPinHash,
+        'নতুন পরীক্ষার সময়সূচী',
+        `${input.title.trim()}${subjectName ? ` (${subjectName})` : ''}`,
+        'ppc-exam',
+      );
     }
   }
 
@@ -397,8 +478,23 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: Single primary action (+ optional install button when installable) */}
+          {/* Zone 3: Single primary action (+ optional install & notification bell) */}
           <div className="shrink-0 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setNotificationsOpen(true)}
+              aria-label="নোটিফিকেশন সেটিংস"
+              title="নোটিফিকেশন"
+              className="relative inline-flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-slate-700 bg-slate-800/70 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
+            >
+              <Bell className="w-4 h-4" aria-hidden="true" />
+              {notificationsEnabled && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-400"
+                />
+              )}
+            </button>
             <PWAInstallButton />
             {isTeacherMode ? (
               <button
@@ -940,6 +1036,13 @@ export default function App() {
         open={aiTutorOpen}
         onClose={() => setAiTutorOpen(false)}
         onZoomPhoto={(src, alt, caption) => setLightbox({ src, alt, caption })}
+      />
+
+      <NotificationModal
+        open={notificationsOpen}
+        enabled={notificationsEnabled}
+        onClose={() => setNotificationsOpen(false)}
+        onStatusChange={(next) => setNotificationsEnabled(next)}
       />
 
       {/* Floating AI Study Assistant button */}
