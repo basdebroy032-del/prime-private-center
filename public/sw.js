@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ppc-static-v1';
+const CACHE_NAME = 'ppc-static-v2';
 
 const PRECACHE_ASSETS = [
   '/offline.html',

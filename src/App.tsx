@@ -12,7 +12,9 @@ import {
   Pencil,
   Plus,
   Share2,
+  Sparkles,
 } from 'lucide-react';
+import { AiTutorModal } from './components/AiTutorModal';
 import { ChangePinModal } from './components/ChangePinModal';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { CreditsFooter } from './components/CreditsFooter';
@@ -126,6 +128,7 @@ export default function App() {
   const [seeding, setSeeding] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; caption?: string } | null>(null);
+  const [aiTutorOpen, setAiTutorOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   function showToast(message: string, tone: 'success' | 'error' = 'success') {
@@ -334,12 +337,17 @@ export default function App() {
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#070a10]/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6">
-          {/* Zone 1: Single-line brand title */}
+          {/* Zone 1: Brand logo + single-line brand title */}
           <a
             href="#top"
-            className="text-base sm:text-lg font-semibold tracking-tight text-white whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 text-base sm:text-lg font-semibold tracking-tight text-white whitespace-nowrap shrink-0"
           >
-            {CENTER_NAME}
+            <img
+              src="/icons/icon-192x192.png"
+              alt="প্রাইম প্রাইভেট সেন্টার লোগো"
+              className="h-8 w-8 rounded-lg object-cover border border-cyan-500/30 shrink-0"
+            />
+            <span>{CENTER_NAME}</span>
           </a>
 
           {/* Zone 2: Clean single-line text nav links */}
@@ -928,12 +936,37 @@ export default function App() {
         onClose={() => setLightbox(null)}
       />
 
+      <AiTutorModal
+        open={aiTutorOpen}
+        onClose={() => setAiTutorOpen(false)}
+        onZoomPhoto={(src, alt, caption) => setLightbox({ src, alt, caption })}
+      />
+
+      {/* Floating AI Study Assistant button */}
+      {!aiTutorOpen && (
+        <button
+          type="button"
+          onClick={() => setAiTutorOpen(true)}
+          aria-label="প্রাইম AI শিক্ষক খুলুন"
+          className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-cyan-400/50 bg-[#0d1629]/95 hover:bg-[#13223f] px-3 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm font-semibold text-white shadow-[0_8px_30px_rgba(34,211,238,0.28)] backdrop-blur-md transition-transform hover:scale-[1.03] cursor-pointer"
+        >
+          <img
+            src="/icons/icon-192x192.png"
+            alt=""
+            className="h-5 w-5 sm:h-6 sm:w-6 rounded-md object-cover shrink-0"
+          />
+          <span className="hidden sm:inline">AI শিক্ষক</span>
+          <span className="sm:hidden">AI</span>
+          <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300 shrink-0" aria-hidden="true" />
+        </button>
+      )}
+
       {/* Transient toast feedback */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 rounded-xl border px-4 py-3 text-sm font-medium shadow-xl max-w-sm ${
+          className={`fixed bottom-20 right-5 z-50 rounded-xl border px-4 py-3 text-sm font-medium shadow-xl max-w-sm ${
             toast.tone === 'error'
               ? 'border-rose-500/50 bg-rose-950/95 text-rose-100'
               : 'border-emerald-500/50 bg-[#0b2220]/95 text-emerald-100'

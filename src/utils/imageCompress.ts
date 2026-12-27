@@ -20,20 +20,33 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+export interface CompressImageOptions {
+  maxOutputChars?: number;
+  maxDimension?: number;
+  initialQuality?: number;
+  hardLimitChars?: number;
+}
+
 /**
- * Compresses a camera or gallery image file into a compact JPEG data URL
- * so it fits cleanly inside a Firestore document without extra paid storage.
+ * Compresses a camera or gallery image file into a compact JPEG data URL.
+ * Defaults match Firestore document limits; AI tutor can pass sharper bounds.
  */
-export async function compressLessonImage(file: File): Promise<string> {
+export async function compressLessonImage(
+  file: File,
+  options: CompressImageOptions = {},
+): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('শুধু ছবি ফাইল নির্বাচন করুন।');
   }
 
+  const maxOutputChars = options.maxOutputChars ?? MAX_OUTPUT_CHARS;
+  const hardLimitChars = options.hardLimitChars ?? 490_000;
+
   const rawUrl = await readFileAsDataUrl(file);
   const img = await loadImage(rawUrl);
 
-  let maxDim = INITIAL_MAX_DIMENSION;
-  let quality = INITIAL_QUALITY;
+  let maxDim = options.maxDimension ?? INITIAL_MAX_DIMENSION;
+  let quality = options.initialQuality ?? INITIAL_QUALITY;
   let result = '';
 
   const canvas = document.createElement('canvas');
@@ -55,7 +68,7 @@ export async function compressLessonImage(file: File): Promise<string> {
     ctx.drawImage(img, 0, 0, targetW, targetH);
 
     result = canvas.toDataURL('image/jpeg', quality);
-    if (result.length <= MAX_OUTPUT_CHARS) {
+    if (result.length <= maxOutputChars) {
       return result;
     }
 
@@ -63,7 +76,7 @@ export async function compressLessonImage(file: File): Promise<string> {
     quality = Math.max(0.45, quality - 0.1);
   }
 
-  if (result.length > 490_000) {
+  if (result.length > hardLimitChars) {
     throw new Error('ছবিটি অনেক বড়। অনুগ্রহ করে আরও ছোট বা পরিষ্কার একটি ছবি দিন।');
   }
   return result;
