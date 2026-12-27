@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Bell, BellOff, CheckCircle2, Loader2, Send, X } from 'lucide-react';
+import { Bell, BellOff, CheckCircle2, Loader2, RefreshCw, Send, X } from 'lucide-react';
 import {
   disableNotifications,
   enableNotifications,
   fetchPushConfig,
   isNotificationSupported,
   showLocalNotification,
+  triggerPushBroadcast,
 } from '../lib/notifications';
+import { toBengaliDigits } from '../utils/formatters';
 
 interface NotificationModalProps {
   open: boolean;
   enabled: boolean;
+  teacherPinHash?: string | null;
   onClose: () => void;
   onStatusChange: (enabled: boolean) => void;
 }
@@ -18,11 +21,13 @@ interface NotificationModalProps {
 export function NotificationModal({
   open,
   enabled,
+  teacherPinHash,
   onClose,
   onStatusChange,
 }: NotificationModalProps) {
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [broadcastTesting, setBroadcastTesting] = useState(false);
   const [pushReady, setPushReady] = useState<boolean | null>(null);
   const [message, setMessage] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
 
@@ -74,14 +79,39 @@ export function NotificationModal({
     const shown = await showLocalNotification(
       'প্রাইম প্রাইভেট সেন্টার',
       'টেস্ট সফল! নতুন নোটিশ বা পড়া দিলে ঠিক এভাবেই নোটিফিকেশন আসবে।',
-      'ppc-test',
+      `ppc-test-${Date.now()}`,
     );
     setTesting(false);
     setMessage(
       shown
-        ? { text: 'টেস্ট নোটিফিকেশন পাঠানো হয়েছে। ফোনের উপরের বার দেখুন!', tone: 'ok' }
+        ? { text: 'এই ফোনে টেস্ট নোটিফিকেশন পাঠানো হয়েছে। উপরের বার দেখুন!', tone: 'ok' }
         : { text: 'আগে নোটিফিকেশন চালু করে অনুমতি দিন।', tone: 'err' },
     );
+  }
+
+  async function handleBroadcastTest() {
+    if (!teacherPinHash) return;
+    setBroadcastTesting(true);
+    setMessage(null);
+    const result = await triggerPushBroadcast(
+      teacherPinHash,
+      'প্রাইম প্রাইভেট সেন্টার — টেস্ট',
+      'সব ফোনে বাংলা নোটিফিকেশন ঠিকভাবে পৌঁছাচ্ছে!',
+      `ppc-btest-${Date.now()}`,
+    );
+    setBroadcastTesting(false);
+    if (!result.configured) {
+      setMessage({ text: 'সার্ভারে VAPID Key সেট করা নেই।', tone: 'err' });
+    } else if (result.ok && result.sent > 0) {
+      setMessage({
+        text: `${toBengaliDigits(result.sent)}টি যুক্ত ফোনে টেস্ট নোটিফিকেশন পাঠানো হয়েছে।`,
+        tone: 'ok',
+      });
+    } else if (result.ok && result.total === 0) {
+      setMessage({ text: 'কোনো ফোনে এখনো নোটিফিকেশন চালু করা হয়নি।', tone: 'err' });
+    } else {
+      setMessage({ text: 'নোটিফিকেশন পাঠাতে সমস্যা হয়েছে। আবার চেষ্টা করুন।', tone: 'err' });
+    }
   }
 
   return (
@@ -116,7 +146,7 @@ export function NotificationModal({
           </button>
         </div>
 
-        <div className="space-y-2.5 mb-5 rounded-xl border border-slate-800 bg-[#070a10]/80 p-3.5 text-xs sm:text-sm">
+        <div className="space-y-2.5 mb-4 rounded-xl border border-slate-800 bg-[#070a10]/80 p-3.5 text-xs sm:text-sm">
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-300">তাৎক্ষণিক নোটিফিকেশন (অ্যাপ চালু থাকলে)</span>
             <span className={enabled ? 'text-emerald-300 font-medium' : 'text-slate-500'}>
@@ -161,15 +191,35 @@ export function NotificationModal({
                 className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-slate-950 transition-colors cursor-pointer"
               >
                 {testing ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
-                টেস্ট নোটিফিকেশন পাঠান
+                এই ফোনে টেস্ট দেখান
+              </button>
+              {teacherPinHash && (
+                <button
+                  type="button"
+                  disabled={broadcastTesting}
+                  onClick={handleBroadcastTest}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-cyan-200 transition-colors cursor-pointer"
+                >
+                  {broadcastTesting ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
+                  সবার ফোনে টেস্ট পাঠান
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleEnable}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 hover:bg-slate-800 disabled:opacity-60 px-4 py-2.5 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                এই ফোনটি পুনরায় যুক্ত করুন
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={handleDisable}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 hover:bg-slate-800 disabled:opacity-60 px-4 py-2.5 text-sm font-medium text-slate-200 transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-800 hover:bg-slate-900 disabled:opacity-60 px-4 py-2 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
               >
-                <BellOff className="w-4 h-4" aria-hidden="true" />
+                <BellOff className="w-3.5 h-3.5" aria-hidden="true" />
                 নোটিফিকেশন বন্ধ করুন
               </button>
             </>
@@ -185,6 +235,10 @@ export function NotificationModal({
             </button>
           )}
         </div>
+
+        <p className="mt-4 text-[11px] leading-relaxed text-slate-400">
+          নোটিফিকেশন না দেখালে ফোনের <span className="text-slate-200">Settings → Apps → Chrome → Notifications</span> চালু ও Battery <span className="text-slate-200">No restrictions</span> দিন।
+        </p>
       </div>
     </div>
   );

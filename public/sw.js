@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ppc-static-v3';
+const CACHE_NAME = 'ppc-static-v4';
 
 const PRECACHE_ASSETS = [
   '/offline.html',
@@ -152,17 +152,25 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  event.waitUntil(
-    self.registration.showNotification(payload.title, {
+  const safeShow = self.registration
+    .showNotification(payload.title, {
       body: payload.body,
       icon: '/icons/icon-192x192.png',
       badge: '/icons/icon-192x192.png',
       tag: payload.tag,
       renotify: true,
-      vibrate: [150, 80, 150],
+      vibrate: [200, 100, 200],
       data: { url: payload.url },
-    }),
-  );
+    })
+    .catch(() =>
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: '/icons/icon-192x192.png',
+        data: { url: payload.url },
+      }),
+    );
+
+  event.waitUntil(safeShow);
 });
 
 self.addEventListener('notificationclick', (event) => {

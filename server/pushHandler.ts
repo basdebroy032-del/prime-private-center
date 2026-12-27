@@ -166,6 +166,7 @@ export async function handlePushNotifyRequest(rawBody: unknown): Promise<{ statu
 
   let sent = 0;
   let removed = 0;
+  let failed = 0;
 
   await Promise.allSettled(
     subscriptions.map(async (sub) => {
@@ -173,7 +174,7 @@ export async function handlePushNotifyRequest(rawBody: unknown): Promise<{ statu
         await webPush.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           notificationPayload,
-          { TTL: 86_400 },
+          { TTL: 86_400, urgency: 'high' },
         );
         sent += 1;
       } catch (err) {
@@ -181,10 +182,13 @@ export async function handlePushNotifyRequest(rawBody: unknown): Promise<{ statu
         if (code === 404 || code === 410) {
           removed += 1;
           await deleteExpiredSubscription(cfg, sub.docId);
+        } else {
+          failed += 1;
+          console.error('webPush error:', code);
         }
       }
     }),
   );
 
-  return { status: 200, body: { ok: true, configured: true, sent, removed, total: subscriptions.length } };
+  return { status: 200, body: { ok: true, configured: true, sent, removed, failed, total: subscriptions.length } };
 }

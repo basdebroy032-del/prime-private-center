@@ -123,7 +123,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const docId = d.name?.split('/').pop();
       if (!docId || !endpoint || !endpoint.startsWith('https://') || !p256dh || !auth) return;
       try {
-        await webPush.sendNotification({ endpoint, keys: { p256dh, auth } }, payload, { TTL: 86_400 });
+        await webPush.sendNotification(
+          { endpoint, keys: { p256dh, auth } },
+          payload,
+          { TTL: 86_400, urgency: 'high' },
+        );
         sent += 1;
       } catch (err) {
         const code = (err as { statusCode?: number })?.statusCode;

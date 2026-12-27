@@ -45,6 +45,7 @@ import {
   getSavedNotificationPref,
   isNotificationSupported,
   showLocalNotification,
+  syncPushSubscriptionIfEnabled,
   triggerPushBroadcast,
 } from './lib/notifications';
 import { testConnection } from './lib/firebase';
@@ -146,9 +147,24 @@ export default function App() {
 
   const notifEnabledRef = useRef(notificationsEnabled);
   const lastNoticeRef = useRef<string | null>(null);
-  const seenLessonIdsRef = useRef<Set<string> | null>(null);
-  const seenExamIdsRef = useRef<Set<string> | null>(null);
+  const seenLessonVersionsRef = useRef<Map<string, number> | null>(null);
+  const seenExamVersionsRef = useRef<Map<string, number> | null>(null);
   const lastSelfActionAtRef = useRef<number>(0);
+
+  function getDocVersionMillis(value: unknown): number {
+    if (!value || typeof value !== 'object') return 0;
+    if ('toMillis' in value && typeof (value as { toMillis?: unknown }).toMillis === 'function') {
+      try {
+        return Number((value as { toMillis: () => number }).toMillis()) || 0;
+      } catch {
+        return 0;
+      }
+    }
+    if ('seconds' in value && typeof (value as { seconds?: unknown }).seconds === 'number') {
+      return (value as { seconds: number }).seconds * 1000;
+    }
+    return 0;
+  }
 
   useEffect(() => {
     notifEnabledRef.current = notificationsEnabled;
@@ -159,11 +175,32 @@ export default function App() {
     setToast({ id, message, tone });
     window.setTimeout(() => {
       setToast((prev) => (prev?.id === id ? null : prev));
-    }, 3600);
+    }, 4500);
+  }
+
+  async function broadcastAndReport(
+    pinHash: string,
+    title: string,
+    body: string,
+    tagPrefix: string,
+    savedMessage: string,
+  ) {
+    showToast(savedMessage);
+    const uniqueTag = `${tagPrefix}-${Date.now()}`;
+    const result = await triggerPushBroadcast(pinHash, title, body, uniqueTag);
+    if (!result.configured) return;
+    if (result.ok && result.sent > 0) {
+      showToast(`${savedMessage} • ${toBengaliDigits(result.sent)}টি ফোনে নোটিফিকেশন পাঠানো হয়েছে।`);
+    } else if (result.ok && result.total === 0) {
+      showToast(`${savedMessage} • কোনো ফোনে এখনো নোটিফিকেশন চালু নেই।`, 'error');
+    } else if (!result.ok || result.failed > 0) {
+      showToast(`${savedMessage} • কিছু ফোনে নোটিফিকেশন পাঠাতে সমস্যা হয়েছে।`, 'error');
+    }
   }
 
   useEffect(() => {
     void testConnection();
+    void syncPushSubscriptionIfEnabled();
     const unsubSettings = subscribeSettings(
       (data) => {
         if (!data) return;
@@ -175,7 +212,7 @@ export default function App() {
         if (isFreshUpdate && notifEnabledRef.current) {
           const preview = data.noticeText.slice(0, 120);
           showToast(`নতুন নোটিশ: ${preview}`);
-          void showLocalNotification('নতুন নোটিশ — প্রাইম প্রাইভেট সেন্টার', preview, 'ppc-notice');
+          void showLocalNotification('নতুন নোটিশ — প্রাইম প্রাইভেট সেন্টার', preview, `ppc-notice-${Date.now()}`);
         }
         lastNoticeRef.current = data.noticeText;
       },
@@ -185,17 +222,34 @@ export default function App() {
       (items) => {
         setLessons(items);
         setLoadingLessons(false);
-        if (seenLessonIdsRef.current === null) {
-          seenLessonIdsRef.current = new Set(items.map((x) => x.id));
+        const nextVersions = new Map<string, number>();
+        for (const item of items) {
+          nextVersions.set(item.id, getDocVersionMillis(item.updatedAt));
+        }
+        if (seenLessonVersionsRef.current === null) {
+          seenLessonVersionsRef.current = nextVersions;
           return;
         }
-        const newlyAdded = items.filter((x) => !seenLessonIdsRef.current!.has(x.id));
-        seenLessonIdsRef.current = new Set(items.map((x) => x.id));
-        if (newlyAdded.length > 0 && Date.now() - lastSelfActionAtRef.current > 4000 && notifEnabledRef.current) {
-          const latest = newlyAdded[0];
-          const body = `${latest.subjectName}: ${latest.classwork.slice(0, 90)}`;
-          showToast(`নতুন পড়া: ${latest.subjectName}`);
-          void showLocalNotification('নতুন পড়া যুক্ত হয়েছে', body, `ppc-lesson-${latest.id}`);
+        const prevVersions = seenLessonVersionsRef.current;
+        const newlyAdded = items.filter((x) => !prevVersions.has(x.id));
+        const newlyUpdated = items.filter((x) => {
+          const prev = prevVersions.get(x.id);
+          const next = nextVersions.get(x.id) ?? 0;
+          return prev !== undefined && next > prev;
+        });
+        seenLessonVersionsRef.current = nextVersions;
+        if (Date.now() - lastSelfActionAtRef.current > 4000 && notifEnabledRef.current) {
+          if (newlyAdded.length > 0) {
+            const latest = newlyAdded[0];
+            const body = `${latest.subjectName}: ${latest.classwork.slice(0, 90)}`;
+            showToast(`নতুন পড়া: ${latest.subjectName}`);
+            void showLocalNotification('নতুন পড়া যুক্ত হয়েছে', body, `ppc-lesson-${latest.id}-${Date.now()}`);
+          } else if (newlyUpdated.length > 0) {
+            const latest = newlyUpdated[0];
+            const body = `${latest.subjectName}: ${latest.classwork.slice(0, 90)}`;
+            showToast(`পড়া আপডেট: ${latest.subjectName}`);
+            void showLocalNotification('পড়া আপডেট হয়েছে', body, `ppc-lesson-upd-${latest.id}-${Date.now()}`);
+          }
         }
       },
       () => {
@@ -207,17 +261,34 @@ export default function App() {
       (items) => {
         setExams(items);
         setLoadingExams(false);
-        if (seenExamIdsRef.current === null) {
-          seenExamIdsRef.current = new Set(items.map((x) => x.id));
+        const nextVersions = new Map<string, number>();
+        for (const item of items) {
+          nextVersions.set(item.id, getDocVersionMillis(item.updatedAt));
+        }
+        if (seenExamVersionsRef.current === null) {
+          seenExamVersionsRef.current = nextVersions;
           return;
         }
-        const newlyAdded = items.filter((x) => !seenExamIdsRef.current!.has(x.id));
-        seenExamIdsRef.current = new Set(items.map((x) => x.id));
-        if (newlyAdded.length > 0 && Date.now() - lastSelfActionAtRef.current > 4000 && notifEnabledRef.current) {
-          const latest = newlyAdded[0];
-          const body = `${latest.title} (${latest.subjectName})`;
-          showToast(`নতুন পরীক্ষা: ${latest.title}`);
-          void showLocalNotification('নতুন পরীক্ষার সময়সূচী', body, `ppc-exam-${latest.id}`);
+        const prevVersions = seenExamVersionsRef.current;
+        const newlyAdded = items.filter((x) => !prevVersions.has(x.id));
+        const newlyUpdated = items.filter((x) => {
+          const prev = prevVersions.get(x.id);
+          const next = nextVersions.get(x.id) ?? 0;
+          return prev !== undefined && next > prev;
+        });
+        seenExamVersionsRef.current = nextVersions;
+        if (Date.now() - lastSelfActionAtRef.current > 4000 && notifEnabledRef.current) {
+          if (newlyAdded.length > 0) {
+            const latest = newlyAdded[0];
+            const body = `${latest.title} (${latest.subjectName})`;
+            showToast(`নতুন পরীক্ষা: ${latest.title}`);
+            void showLocalNotification('নতুন পরীক্ষার সময়সূচী', body, `ppc-exam-${latest.id}-${Date.now()}`);
+          } else if (newlyUpdated.length > 0) {
+            const latest = newlyUpdated[0];
+            const body = `${latest.title} (${latest.subjectName})`;
+            showToast(`পরীক্ষা আপডেট: ${latest.title}`);
+            void showLocalNotification('পরীক্ষার সময়সূচী আপডেট হয়েছে', body, `ppc-exam-upd-${latest.id}-${Date.now()}`);
+          }
         }
       },
       () => {
@@ -320,30 +391,37 @@ export default function App() {
     if (!teacherPinHash) return;
     lastSelfActionAtRef.current = Date.now();
     await saveNoticeSettings(teacherPinHash, input);
-    showToast('নোটিশ সফলভাবে সেভ হয়েছে।');
-    triggerPushBroadcast(
+    void broadcastAndReport(
       teacherPinHash,
       'নতুন নোটিশ — প্রাইম প্রাইভেট সেন্টার',
       input.noticeText.trim().slice(0, 140),
       'ppc-notice',
+      'নোটিশ সফলভাবে সেভ হয়েছে',
     );
   }
 
   async function handleSaveLesson(input: LessonFormInput, lessonId?: string) {
     if (!teacherPinHash) return;
     lastSelfActionAtRef.current = Date.now();
+    const subjectName = getSubjectById(input.subjectId)?.name ?? 'নতুন বিষয়';
+    const body = `${subjectName}: ${input.classwork.trim().slice(0, 100)}`;
     if (lessonId) {
       await updateLesson(teacherPinHash, lessonId, input);
-      showToast('পড়া ও বাড়ির কাজ আপডেট হয়েছে।');
+      void broadcastAndReport(
+        teacherPinHash,
+        'পড়া আপডেট হয়েছে',
+        body,
+        'ppc-lesson-upd',
+        'পড়া ও বাড়ির কাজ আপডেট হয়েছে',
+      );
     } else {
       await createLesson(teacherPinHash, input);
-      showToast('নতুন পড়া সফলভাবে যোগ হয়েছে।');
-      const subjectName = getSubjectById(input.subjectId)?.name ?? 'নতুন বিষয়';
-      triggerPushBroadcast(
+      void broadcastAndReport(
         teacherPinHash,
         'নতুন পড়া যুক্ত হয়েছে',
-        `${subjectName}: ${input.classwork.trim().slice(0, 100)}`,
+        body,
         'ppc-lesson',
+        'নতুন পড়া সফলভাবে যোগ হয়েছে',
       );
     }
   }
@@ -351,18 +429,25 @@ export default function App() {
   async function handleSaveExam(input: ExamFormInput, examId?: string) {
     if (!teacherPinHash) return;
     lastSelfActionAtRef.current = Date.now();
+    const subjectName = getSubjectById(input.subjectId)?.name ?? '';
+    const body = `${input.title.trim()}${subjectName ? ` (${subjectName})` : ''}`;
     if (examId) {
       await updateExam(teacherPinHash, examId, input);
-      showToast('পরীক্ষার সময়সূচী আপডেট হয়েছে।');
+      void broadcastAndReport(
+        teacherPinHash,
+        'পরীক্ষার সময়সূচী আপডেট হয়েছে',
+        body,
+        'ppc-exam-upd',
+        'পরীক্ষার সময়সূচী আপডেট হয়েছে',
+      );
     } else {
       await createExam(teacherPinHash, input);
-      showToast('নতুন পরীক্ষা সফলভাবে যোগ হয়েছে।');
-      const subjectName = getSubjectById(input.subjectId)?.name ?? '';
-      triggerPushBroadcast(
+      void broadcastAndReport(
         teacherPinHash,
         'নতুন পরীক্ষার সময়সূচী',
-        `${input.title.trim()}${subjectName ? ` (${subjectName})` : ''}`,
+        body,
         'ppc-exam',
+        'নতুন পরীক্ষা সফলভাবে যোগ হয়েছে',
       );
     }
   }
@@ -1041,6 +1126,7 @@ export default function App() {
       <NotificationModal
         open={notificationsOpen}
         enabled={notificationsEnabled}
+        teacherPinHash={teacherPinHash}
         onClose={() => setNotificationsOpen(false)}
         onStatusChange={(next) => setNotificationsEnabled(next)}
       />

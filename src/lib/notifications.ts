@@ -175,16 +175,89 @@ export async function disableNotifications(): Promise<void> {
   }
 }
 
-/** Triggers a background Web Push broadcast from the server when a teacher posts an update. */
-export function triggerPushBroadcast(
+export interface PushBroadcastResult {
+  ok: boolean;
+  configured: boolean;
+  sent: number;
+  failed: number;
+  total: number;
+}
+
+/** Ensures an already-enabled device keeps its Web Push subscription registered in Firestore. */
+export async function syncPushSubscriptionIfEnabled(): Promise<boolean> {
+  if (
+    !isNotificationSupported() ||
+    Notification.permission !== 'granted' ||
+    !getSavedNotificationPref()
+  ) {
+    return false;
+  }
+
+  const pushCfg = await fetchPushConfig();
+  if (!pushCfg.configured || !pushCfg.publicKey || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return false;
+  }
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let subscription = await reg.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(pushCfg.publicKey),
+      });
+    }
+    const subJson = subscription.toJSON();
+    const endpoint = subJson.endpoint;
+    const p256dh = subJson.keys?.p256dh;
+    const auth = subJson.keys?.auth;
+    if (endpoint && p256dh && auth) {
+      const docId = await sha256Hex(endpoint);
+      await setDoc(doc(db, 'push_subscriptions', docId), {
+        endpoint,
+        p256dh,
+        auth,
+        updatedAt: serverTimestamp(),
+      });
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/** Triggers a background Web Push broadcast from the server when a teacher saves any update. */
+export async function triggerPushBroadcast(
   pinHash: string,
   title: string,
   body: string,
   tag: string,
-): void {
-  void fetch('/api/notify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pinHash, title, body, url: '/', tag }),
-  }).catch(() => {});
+): Promise<PushBroadcastResult> {
+  try {
+    const res = await fetch('/api/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pinHash, title, body, url: '/', tag }),
+    });
+    if (!res.ok) {
+      return { ok: false, configured: true, sent: 0, failed: 0, total: 0 };
+    }
+    const data = (await res.json()) as {
+      ok?: boolean;
+      configured?: boolean;
+      sent?: number;
+      failed?: number;
+      total?: number;
+    };
+    return {
+      ok: Boolean(data.ok),
+      configured: Boolean(data.configured),
+      sent: typeof data.sent === 'number' ? data.sent : 0,
+      failed: typeof data.failed === 'number' ? data.failed : 0,
+      total: typeof data.total === 'number' ? data.total : 0,
+    };
+  } catch {
+    return { ok: false, configured: true, sent: 0, failed: 0, total: 0 };
+  }
 }
